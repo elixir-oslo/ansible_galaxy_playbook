@@ -6,9 +6,9 @@ Galaxy with Add Crypt4GH-encrypted datasets with server-managed compute grants (
 |---|---|
 | semsec-galaxy | Galaxy (gravity, gunicorn on :8080), PostgreSQL, RustFS S3 server on :8443 |
 | semsec-pulsar | Pulsar 0.16.0 on :8913, Galaxy checkout of the same commit as `galaxy_home` |
-| semsec-recryptor | recryptor compute service on :61358, OpenBao on :8443 |
+| semsec-recryptor | recryptor compute service (public listener on :61358, private Pulsar listener on :61359), OpenBao on :8443 |
 
-The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not managed here. Between the VMs, the BSC network only lets ports 22, 80, 443, 8080, 8443 and 61358 through, which is why the S3 server listens on 8443.
+The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not managed here. Between the VMs, the BSC network lets ports 22, 80, 443, 8080, 8443 and 61358 through. Port 61359 for the private Pulsar-to-recryptor listener is coordinated separately with BSC and is not assumed open.
 
 ## Run
 
@@ -20,7 +20,7 @@ cd semsec
 ../venv/bin/ansible-playbook hosts.yml recryptor.yml s3.yml pki.yml keycloak.yml cvmfs.yml galaxy.yml pulsar.yml openbao.yml
 ```
 
-Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
+Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `recryptor_compute_keycloak_client_secret`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
 
 To test another Galaxy commit, set `galaxy_commit_id` in `group_vars/galaxyservers/galaxy.yml` and rerun `galaxy.yml pulsar.yml`.
 
@@ -33,7 +33,9 @@ All traffic between the VMs is encrypted. `pki.yml` makes a small internal certi
 | Galaxy (gunicorn) | semsec-galaxy:8080 | `/etc/ssl/semsec/host.pem`, `galaxy-key.pem` |
 | RustFS | semsec-galaxy:8443 | `/etc/rustfs/tls/rustfs_cert.pem`, `rustfs_key.pem` |
 | Pulsar | semsec-pulsar:8913 | `/etc/ssl/semsec/pulsar.pem` (certificate and key in one file) |
-| recryptor compute service | semsec-recryptor:61358 | `c4gh_recryptor_compute/certs/server.pem`, `server-key.pem` |
+| Pulsar (recryptor client) | – | `/etc/ssl/semsec/pulsar-recryptor-client.pem`, `pulsar-recryptor-client-key.pem` |
+| recryptor compute service | semsec-recryptor:61358 (public), :61359 (private) | `c4gh_recryptor_compute/certs/server.pem`, `server-key.pem` |
+| recryptor (Pulsar trust) | – | `c4gh_recryptor_compute/certs/pulsar-client.pem` (pinned leaf, no key) |
 
 Python tools such as `requests` and `boto3` bring their own list of certificate authorities, so Galaxy, its jobs and Pulsar get `REQUESTS_CA_BUNDLE` and `AWS_CA_BUNDLE` pointing to the system bundle, which includes the internal CA. Run `pki.yml` before the service playbooks, since they expect the certificates in place. Rerunning it renews nothing until a certificate is close to expiring (they last 825 days, the CA ten years).
 
@@ -48,6 +50,40 @@ Keycloak runs on semsec-keycloak in Docker Compose under `/opt/keycloak`, next t
 Keycloak only reads the bootstrap admin login on its very first start. `keycloak_admin_user` and `keycloak_admin_password` must match the current admin of the master realm, since the realm tasks log in with them.
 
 Galaxy offers login through the `semsec` realm next to its own accounts. The client is `galaxy`, with redirect URI `https://galaxy.semsec.bsc.es/authnz/keycloak/callback` and PKCE (S256). Its secret is `galaxy_keycloak_client_secret` in the secrets.
+
+Two additional clients serve the recryptor:
+
+- `recryptor-user`: a public client for browser sign-in with PKCE. The local user service uses it to obtain access tokens. The default callback is `https://localhost:61357/auth/callback`; the exact registered URI must be confirmed before deployment.
+- `recryptor-compute`: a confidential client for token introspection. The compute service uses it to verify access tokens. Its secret is `recryptor_compute_keycloak_client_secret` in the secrets. It has no browser flows and no administrative privileges.
+
+The compute service's access tokens are configured for the `recryptor-compute` audience.
+
+## Recryptor authentication architecture
+
+The compute recryptor uses two HTTPS listeners with shared compute-key state:
+
+| Listener | Port | Exposed routes | Required authentication |
+|---|---|---|---|
+| Public (through nginx) | 61358 | `POST /get_compute_key_info`, `GET /info` | Valid Keycloak access token |
+| Private (Pulsar only) | 61359 | `POST /recrypt_header_to_job_key`, `POST /recrypt_header_to_user_key` | Mutual TLS with the authorized Pulsar client certificate |
+
+The public listener must not expose unchecked recryption. The private listener must not serve key information or `GET /info`. Both use the same server certificate and compute-key directory. Missing authentication, TLS, or trust configuration fails closed.
+
+External clients reach the public listener only through nginx. Internal hosts can connect directly, but direct connections to the public listener still require valid Keycloak tokens, and direct connections to the private listener still require mutual TLS.
+
+## Certificate renewal and rollback
+
+Host certificates (825 days) and the Pulsar client certificate are renewed by re-running `pki.yml`. The CA lasts ten years.
+
+**Pulsar client certificate renewal:** The recryptor pins one authorized client certificate leaf. Coordinated renewal is required:
+
+1. Generate a new client certificate with `pki.yml`.
+2. Deploy the new certificate to the Pulsar host and the new leaf to the recryptor host.
+3. Restart both the Pulsar and recryptor services.
+4. Verify the new certificate works for both recryption routes.
+5. Only then remove the old certificate.
+
+No simultaneous old-and-new certificate acceptance is promised. Protect availability through operator-coordinated procedure and verify the new certificate before resuming the demo. Do not broaden trust to the issuing CA as a shortcut.
 
 ## Storage
 
@@ -87,11 +123,9 @@ The walltime limit is 1 hour. Galaxy only accepts compute keypairs valid for 1 d
 
 ## Tests
 
-`tests/test-user-storage.sh` runs the protected test end to end from the login node, with the API key on its standard input: `tests/test-user-storage.sh < ~/.galaxy-api-key`. It creates a storage with the demo key, a history on it, uploads an encrypted FASTQ and a text file, authorizes the encrypted one through the test user service, runs `cat1` on both, lists the bucket and decrypts the protected output with the user key.
-
 `tests/test-reference-data.sh < ~/.galaxy-api-key` checks the reference data. It cuts 20 reads from hg38 chr21 out of the IDC FASTA, runs BWA-MEM (devteam/bwa) against the hg38 index from `data.galaxyproject.org` and shows the index path and BWA version. The first run after a fresh cache takes about 9 minutes, most of it reading the 5 GB index into the CVMFS cache on the Pulsar host.
 
-`tests/test-bam-index.sh < ~/.galaxy-api-key` checks the BAM indexes of protected datasets. It encrypts the same chr21 reads for the test user key, authorizes them, runs protected BWA-MEM, then `samtools idxstats` (devteam/samtools_idxstats) on the encrypted BAM. idxstats links the index Galaxy gives it instead of indexing the BAM itself, and its decrypted output shows the 20 reads on chr21.
+`tests/test-user-storage.sh` and `tests/test-bam-index.sh` are the protected end-to-end tests. After the compute service requires Keycloak authentication, `test-user-storage.sh` and `test-bam-index.sh` fail or must be skipped because the test user service can no longer authorize datasets without browser sign-in. They remain in the repository and will be restored by a headless-browser follow-up. `test-reference-data.sh` does not use the user service and keeps running. Protected jobs on new Galaxy PR heads have no automatic deployment check until the follow-up is done.
 
 The steps by hand, with an API key in `KEY` and `G=https://galaxy.semsec.bsc.es`:
 
@@ -131,3 +165,19 @@ Its settings are in `/srv/recryptor/usertest/c4gh_recryptor_user/c4gh_config.yml
 The user key pair is in `/srv/recryptor/usertest/c4gh_recryptor_user/user_keys/`. Remove the directory to start again with a new key.
 
 Results and open problems: [UPSTREAM.md](UPSTREAM.md).
+
+## Open verification items
+
+The following items are recorded by the specification but not yet verified in this deployment:
+
+- Selected recryptor revision implementing the approved authentication contract.
+- Exact registered callback URI for the `recryptor-user` client and browser trust in Chrome and Safari.
+- Keycloak introspection response format and audience configuration.
+- Actual bind address and connectivity of the private Pulsar listener on port 61359.
+- Private TCP path from `semsec-pulsar` to `semsec-recryptor:61359` coordinated with BSC.
+- Credential isolation mechanism (tool containers cannot read the Pulsar client private key).
+- Filesystem evidence for cross-process locking, atomic replacement, and durability.
+- Coordinated certificate renewal procedure tested end to end.
+- Galaxy compute header protection from tool containers (owned by the Galaxy developer).
+- Actual network reachability from tool containers.
+

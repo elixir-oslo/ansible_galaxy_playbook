@@ -76,6 +76,34 @@
       loop_control:
         label: "{{ item.item }}"
 
+
+    # Dedicated client certificate for Pulsar-to-recryptor mutual TLS.
+    # Not a CA, not reused as a server certificate, with clientAuth EKU.
+    - name: Pulsar client private key
+      community.crypto.openssl_privatekey:
+        path: "{{ semsec_pki_dir }}/pulsar-recryptor-client-key.pem"
+        format: pkcs8
+        mode: "0600"
+
+    - name: Pulsar client signing request
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ semsec_pki_dir }}/pulsar-recryptor-client-key.pem"
+        common_name: pulsar-recryptor-client
+        use_common_name_for_san: false
+        extended_key_usage: [clientAuth]
+      register: __semsec_pulsar_client_csr
+      changed_when: false
+
+    - name: Pulsar client certificate
+      community.crypto.x509_certificate:
+        path: "{{ semsec_pki_dir }}/pulsar-recryptor-client.pem"
+        csr_content: "{{ __semsec_pulsar_client_csr.csr }}"
+        provider: ownca
+        ownca_path: "{{ semsec_pki_dir }}/ca.pem"
+        ownca_privatekey_path: "{{ semsec_pki_dir }}/ca-key.pem"
+        ownca_not_after: "+825d"
+        mode: "0644"
+
 - name: Trust the internal CA and install the host certificates
   hosts: all
   become: true
@@ -151,6 +179,21 @@
       when: inventory_hostname in groups.pulsarservers
       notify: Restart pulsar
 
+    # Dedicated client certificate for Pulsar-to-recryptor mutual TLS
+    - name: Pulsar recryptor client certificate and key
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/{{ item.src }}"
+        dest: "/etc/ssl/semsec/{{ item.dest }}"
+        owner: root
+        group: "{{ __pulsar_user_name }}"
+        mode: "0640"
+      loop:
+        - {src: pulsar-recryptor-client.pem, dest: pulsar-recryptor-client.pem}
+        - {src: pulsar-recryptor-client-key.pem, dest: pulsar-recryptor-client-key.pem}
+      no_log: true
+      when: inventory_hostname in groups.pulsarservers
+      notify: Restart pulsar
+
     - name: Recryptor certificate and key
       ansible.builtin.copy:
         src: "{{ semsec_pki_dir }}/{{ item.src }}"
@@ -161,6 +204,17 @@
       loop:
         - {src: "{{ inventory_hostname }}.pem", dest: server.pem}
         - {src: "{{ inventory_hostname }}-key.pem", dest: server-key.pem}
+      when: inventory_hostname in groups.recryptorservers
+      notify: Restart recryptor
+
+    # Pinned client certificate leaf for Pulsar mutual TLS trust
+    - name: Pulsar client certificate leaf on recryptor
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/pulsar-recryptor-client.pem"
+        dest: "/srv/recryptor/c4gh_recryptor_compute/certs/pulsar-client.pem"
+        owner: recryptor
+        group: recryptor
+        mode: "0644"
       when: inventory_hostname in groups.recryptorservers
       notify: Restart recryptor
 

@@ -1,0 +1,31 @@
+# Recryptor compute service configuration
+# Managed by Ansible; update recryptor.yml to change values.
+# NOTE: This configuration requires a recryptor revision that implements
+# the approved Keycloak authentication contract. The pin must be reviewed
+# before deployment; 25ed776 does NOT implement this contract.
+
+# Public listener (user-facing, through nginx)
+host: 0.0.0.0
+port: {{ recryptor_public_port | default(61358) }}
+ssl_certfile: {{ recryptor_cert_dir }}/server.pem
+ssl_keyfile: {{ recryptor_cert_dir }}/server-key.pem
+
+# Private listener (Pulsar mutual TLS)
+pulsar_host: {{ recryptor_pulsar_bind_host | default('0.0.0.0') }}
+pulsar_port: {{ recryptor_pulsar_port | default(61359) }}
+pulsar_ssl_certfile: {{ recryptor_cert_dir }}/server.pem
+pulsar_ssl_keyfile: {{ recryptor_cert_dir }}/server-key.pem
+pulsar_client_cafile: {{ recryptor_cert_dir }}/pulsar-client.pem
+
+# Compute key directory (shared by both listeners)
+compute_keys_dir: {{ recryptor_workdir }}/compute_keys
+
+# Keycloak token introspection (confidential client)
+keycloak_introspection_url: https://{{ keycloak_hostname }}/realms/semsec/protocol/openid-connect/token/introspect
+keycloak_issuer: https://{{ keycloak_hostname }}/realms/semsec
+keycloak_audience: recryptor-compute
+keycloak_client_id: recryptor-compute
+# keycloak_client_secret is read from the protected .env file
+
+# Pulsar client certificate (leaf pinned on recryptor)
+pulsar_client_certificate: {{ recryptor_cert_dir }}/pulsar-client.pem
