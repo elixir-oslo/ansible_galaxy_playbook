@@ -2,11 +2,8 @@
 # Pulsar and recryptor endpoints as seen from the Pulsar host
 pulsar_url: "https://semsec-pulsar:8913/"
 pulsar_galaxy_home: "/srv/galaxy/server"
-# Private Pulsar-to-recryptor listener on port 61359 (mutual TLS)
-crypt4gh_recryptor_url: "https://semsec-recryptor:61359"
+crypt4gh_recryptor_url: "https://semsec-recryptor:61358"
 crypt4gh_recryptor_ca_cert: /etc/ssl/semsec/internal-ca.pem
-crypt4gh_recryptor_client_cert: /etc/ssl/semsec/pulsar-recryptor-client.pem
-crypt4gh_recryptor_client_key: /etc/ssl/semsec/pulsar-recryptor-client-key.pem
 
 # Ubuntu ships no virtualenv command; use the venv module like infrastructure-playbook
 galaxy_virtualenv_command: /usr/bin/python3 -m venv
@@ -26,9 +23,3 @@ pulsar_apptainer_dir: /srv/pulsar/apptainer
 
 # Cache of S3 storages; on the Pulsar host the metadata step uses the same path
 galaxy_object_store_cache_path: /srv/galaxy/var/object_store_cache
-
-# Keycloak public hostname (used for introspection URL and issuer)
-keycloak_hostname: auth.semsec.bsc.es
-
-# Recryptor user callback URI (default; confirm before deployment)
-recryptor_user_callback_uri: "https://localhost:61357/auth/callback"

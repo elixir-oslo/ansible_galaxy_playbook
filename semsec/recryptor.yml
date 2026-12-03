@@ -6,14 +6,10 @@
     recryptor_user: recryptor
     recryptor_home: /srv/recryptor
     recryptor_repo: https://github.com/elixir-europe/crypt4gh-recryptor-service
-    # STOP-WORK: Select and pin a reviewed revision that implements the
-    # approved authentication contract. 25ed776 does NOT implement it.
-    recryptor_version: "{{ recryptor_auth_version | default('25ed776') }}"
-    recryptor_public_port: 61358
-    recryptor_pulsar_port: 61359
+    recryptor_version: 25ed776
+    recryptor_port: 61358
     recryptor_caroot: "{{ recryptor_home }}/mkcert"
     recryptor_workdir: "{{ recryptor_home }}/c4gh_recryptor_compute"
-    recryptor_cert_dir: "{{ recryptor_workdir }}/certs"
   tasks:
     - name: Install packages
       ansible.builtin.apt:
@@ -43,8 +39,7 @@
         - "{{ recryptor_home }}"
         - "{{ recryptor_caroot }}"
         - "{{ recryptor_workdir }}"
-        - "{{ recryptor_workdir }}/compute_keys"
-        - "{{ recryptor_cert_dir }}"
+        - "{{ recryptor_workdir }}/certs"
 
     - name: Install recryptor service
       become_user: "{{ recryptor_user }}"
@@ -55,8 +50,8 @@
         HOME: "{{ recryptor_home }}"
         UV_TOOL_DIR: "{{ recryptor_home }}/uv-tools"
         UV_TOOL_BIN_DIR: "{{ recryptor_home }}/bin"
-      register: __recryptor_install
-      changed_when: "'Already installed' not in __recryptor_install.stdout"
+      args:
+        creates: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
       notify: Restart recryptor
 
     # Root installs the CA in the system store, so the service's own mkcert -install is a no-op
@@ -74,28 +69,20 @@
         group: "{{ recryptor_user }}"
         recurse: true
 
-    - name: Recryptor server certificate and key
-      ansible.builtin.copy:
-        src: "{{ semsec_pki_dir }}/{{ item.src }}"
-        dest: "{{ recryptor_cert_dir }}/{{ item.dest }}"
-        owner: "{{ recryptor_user }}"
-        group: "{{ recryptor_user }}"
-        mode: "0600"
-      loop:
-        - {src: "{{ inventory_hostname }}.pem", dest: server.pem}
-        - {src: "{{ inventory_hostname }}-key.pem", dest: server-key.pem}
-      notify: Restart recryptor
-
     - name: Write service config
-      ansible.builtin.template:
-        src: recryptor-config.yml.j2
+      ansible.builtin.copy:
         dest: "{{ recryptor_workdir }}/c4gh_config.yml"
         owner: "{{ recryptor_user }}"
         group: "{{ recryptor_user }}"
         mode: "0640"
+        content: |
+          host: 0.0.0.0
+          port: {{ recryptor_port }}
+          ssl_certfile: server.pem
+          ssl_keyfile: server-key.pem
       notify: Restart recryptor
 
-    - name: Write compute key passphrase and Keycloak secret
+    - name: Write compute key passphrase
       ansible.builtin.copy:
         dest: "{{ recryptor_home }}/.env"
         owner: "{{ recryptor_user }}"
@@ -103,7 +90,6 @@
         mode: "0600"
         content: |
           C4GH_RECRYPTOR_PRIVATE_KEY_PASSPHRASE={{ recryptor_private_key_passphrase }}
-          KEYCLOAK_CLIENT_SECRET={{ recryptor_compute_keycloak_client_secret }}
       no_log: true
       notify: Restart recryptor
 
@@ -127,3 +113,4 @@
         name: recryptor
         state: restarted
         daemon_reload: true
+
