@@ -5,6 +5,11 @@ pulsar_galaxy_home: "/srv/galaxy/server"
 crypt4gh_recryptor_url: "https://semsec-recryptor:61358"
 crypt4gh_recryptor_ca_cert: /etc/ssl/semsec/internal-ca.pem
 
+# Keycloak clients shared by user sign-in and compute token introspection
+recryptor_user_client_id: recryptor-user
+recryptor_compute_client_id: recryptor-compute
+recryptor_keycloak_audience: "{{ recryptor_compute_client_id }}"
+
 # Ubuntu ships no virtualenv command; use the venv module like infrastructure-playbook
 galaxy_virtualenv_command: /usr/bin/python3 -m venv
 pulsar_virtualenv_command: /usr/bin/python3 -m venv

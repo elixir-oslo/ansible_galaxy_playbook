@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import yaml
-from ansible.errors import AnsibleUndefinedVariable
+from ansible.errors import AnsibleError, AnsibleUndefinedVariable
 from ansible.parsing.dataloader import DataLoader
 from ansible.template import Templar
 
@@ -67,6 +67,17 @@ class KeycloakTaskSafety(unittest.TestCase):
         del variables["recryptor_compute_client_secret"]
         templar = Templar(loader=DataLoader(), variables=variables)
         with self.assertRaises(AnsibleUndefinedVariable):
+            templar.template(compute[0][MODULE], fail_on_undefined=True, disable_lookups=True)
+
+    def test_empty_compute_secret_cannot_render_client_arguments(self):
+        compute = [
+            task for task, args in self.recryptor_tasks()
+            if args.get("client_id") == "fixture-compute"
+        ]
+        self.assertEqual(len(compute), 1, "expected one compute client task")
+        variables = dict(FIXTURES, recryptor_compute_client_secret="")
+        templar = Templar(loader=DataLoader(), variables=variables)
+        with self.assertRaises(AnsibleError):
             templar.template(compute[0][MODULE], fail_on_undefined=True, disable_lookups=True)
 
     def test_existing_keycloak_tasks_and_compose_template_are_preserved(self):
