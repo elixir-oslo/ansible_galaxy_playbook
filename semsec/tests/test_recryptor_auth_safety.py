@@ -57,6 +57,18 @@ class KeycloakTaskSafety(unittest.TestCase):
                 "credential-bearing client task must suppress output and diff",
             )
 
+    def test_absent_callback_cannot_render_public_client_arguments(self):
+        public = [
+            task for task, args in self.recryptor_tasks()
+            if args.get("client_id") == "fixture-user"
+        ]
+        self.assertEqual(len(public), 1, "expected one public client task")
+        variables = dict(FIXTURES)
+        del variables["recryptor_redirect_uri"]
+        templar = Templar(loader=DataLoader(), variables=variables)
+        with self.assertRaises(AnsibleUndefinedVariable):
+            templar.template(public[0][MODULE], fail_on_undefined=True, disable_lookups=True)
+
     def test_absent_compute_secret_cannot_render_client_arguments(self):
         compute = [
             task for task, args in self.recryptor_tasks()
