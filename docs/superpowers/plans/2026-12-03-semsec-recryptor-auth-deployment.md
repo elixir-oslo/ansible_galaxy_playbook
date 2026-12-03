@@ -21,9 +21,7 @@
 
 Before deployment, run `ansible-playbook --syntax-check` for the changed playbooks in an authorized offline environment with a clean copy, a separate config, and a localhost-only inventory. This is parser-only; do not use `--check`, which can still run the Keycloak readiness probe. Have an independent reviewer examine the committed syntax and configuration against the spec. Record the checked revision, runner, and results separately for agent-run and human-provided checks. If syntax checking cannot run, report it as unverified. Syntax and review do not prove runtime behavior, certificate enforcement, or container isolation.
 
-The spec calls for no new tests for these Ansible changes. Remove the offline Python tests added for this PR in the implementation diff. Retain `semsec/tests/test-user-storage.sh`, `test-bam-index.sh`, and `test-reference-data.sh` under the rules in the spec.
-
-**Unresolved workflow conflict:** The delivery workflow requires test-first verification for changes to executable behavior. Syntax checks and independent review are not behavioral TDD. The earlier pre-implementation approval waiver does not resolve this conflict. Maestro must resolve it before dispatching further executable configuration changes. Do not add substitute behavioral gates or claim a TDD waiver in this plan.
+**Configuration verification decision:** The user directed an authorized syntax check and independent review for this Ansible configuration, without a test harness. Do not add or restore the offline harness. This decision does not change test-first requirements for other executable work. Retain `semsec/tests/test-user-storage.sh`, `test-bam-index.sh`, and `test-reference-data.sh` under the rules in the spec.
 
 ## Implementation Scope
 
