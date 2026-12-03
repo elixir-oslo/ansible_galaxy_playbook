@@ -59,7 +59,7 @@ Protect compute headers, client credentials, job files, onward transfers, and pl
 
 ## Acceptance and verification
 
-Before implementation, the plan must define behavioral tests and checks for the selected interfaces. Before deployment, review parsed and rendered configuration and applicable Ansible checks for client settings, secret handling, preservation of the existing Keycloak service and Galaxy client, certificate properties, version updates, and idempotency. Use controlled values; do not disclose secrets. Configuration checks do not prove a live TLS or container boundary.
+Before deployment, syntax-check the changed Ansible configuration in an authorized execution context and have an independent reviewer examine the syntax and configuration. Do not add tests for these changes. Syntax checks and review do not establish runtime behavior, certificate enforcement, or container isolation. Record checks that could not run and leave their results unverified.
 
 After a separately authorized deployment, the responsible operators record a manual demo and deployment checks without recording secrets:
 
