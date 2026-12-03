@@ -23,8 +23,10 @@
           - "'${' not in recryptor_compute_client_secret"
           - "'${' not in recryptor_private_key_passphrase"
           - recryptor_pulsar_host is defined
-          - recryptor_pulsar_host | length > 0
-          - recryptor_pulsar_host not in ['0.0.0.0', '::', '*']
+          - recryptor_pulsar_host | trim | length > 0
+          - recryptor_pulsar_host | trim not in ['0.0.0.0', '*']
+          - recryptor_pulsar_host | trim is not search('^0{0,4}(?::0{0,4}){1,7}$')
+          - recryptor_pulsar_host | trim is not search('^0{0,4}(?::0{0,4}){1,6}:0\.0\.0\.0$')
           - recryptor_pulsar_client_certificate is defined
           - recryptor_pulsar_client_certificate is match('^/')
         quiet: true

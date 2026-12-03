@@ -55,6 +55,8 @@ The recryptor compute client uses a separate `recryptor_compute_client_secret` i
 
 Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address and `recryptor_pulsar_client_certificate` as the absolute path to the Pulsar client public leaf on the recryptor host. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is an offline reviewed candidate, not a deployment-approved release. Confirm its availability after merging the recryptor before deployment.
 
+The compute client secret and compute key passphrase must not contain a newline, carriage return, or `${`. The playbook rejects these values because the service reads them from a dotenv file.
+
 ## Storage
 
 Protected jobs on Pulsar need the history on S3 storage. The metadata step on the Pulsar host encrypts the outputs and writes them straight to the bucket, and Galaxy then checks each output's header there. On disk storage, Pulsar writes the outputs to its own disk instead, so unencrypted outputs come back empty and encrypted ones fail the check.
