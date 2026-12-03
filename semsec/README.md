@@ -12,6 +12,8 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 ## Run
 
+The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
+
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 
 ```
@@ -49,7 +51,9 @@ Keycloak only reads the bootstrap admin login on its very first start. `keycloak
 
 Galaxy offers login through the `semsec` realm next to its own accounts. The client is `galaxy`, with redirect URI `https://galaxy.semsec.bsc.es/authnz/keycloak/callback` and PKCE (S256). Its secret is `galaxy_keycloak_client_secret` in the secrets.
 
-The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The offline test uses `https://localhost:61357/auth/callback` only as a fixture; it is not a confirmed deployment value.
+The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The proposed `https://localhost:61357/auth/callback` is not a confirmed deployment value.
+
+Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address and `recryptor_pulsar_client_certificate` as the absolute path to the Pulsar client public leaf on the recryptor host. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is an offline reviewed candidate, not a deployment-approved release. Confirm its availability after merging the recryptor before deployment.
 
 ## Storage
 

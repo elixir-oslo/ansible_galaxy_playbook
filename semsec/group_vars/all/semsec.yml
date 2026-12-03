@@ -9,6 +9,7 @@ crypt4gh_recryptor_ca_cert: /etc/ssl/semsec/internal-ca.pem
 recryptor_user_client_id: recryptor-user
 recryptor_compute_client_id: recryptor-compute
 recryptor_keycloak_audience: "{{ recryptor_compute_client_id }}"
+recryptor_keycloak_issuer: https://auth.semsec.bsc.es/realms/semsec
 
 # Ubuntu ships no virtualenv command; use the venv module like infrastructure-playbook
 galaxy_virtualenv_command: /usr/bin/python3 -m venv
