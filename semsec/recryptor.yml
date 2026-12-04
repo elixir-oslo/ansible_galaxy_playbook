@@ -146,10 +146,31 @@
         (recryptor_installed_revision.content | default('')) not in
         [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
 
+    - name: Check out the recryptor source for its lock file
+      become_user: "{{ recryptor_user }}"
+      ansible.builtin.git:
+        repo: "{{ recryptor_repo }}"
+        dest: "{{ recryptor_home }}/src"
+        version: "{{ recryptor_version }}"
+        force: true
+
+    # uv tool install ignores uv.lock, so pass the locked versions as constraints
+    - name: Export the locked dependency versions
+      become_user: "{{ recryptor_user }}"
+      ansible.builtin.command:
+        cmd: >-
+          /usr/local/bin/uv export --frozen --no-dev --no-emit-project --no-hashes
+          -o {{ recryptor_home }}/constraints.txt
+        chdir: "{{ recryptor_home }}/src"
+      environment:
+        HOME: "{{ recryptor_home }}"
+      changed_when: false
+
     - name: Install recryptor service
       become_user: "{{ recryptor_user }}"
       ansible.builtin.command: >-
         /usr/local/bin/uv tool install --force
+        --constraints {{ recryptor_home }}/constraints.txt
         git+{{ recryptor_repo }}@{{ recryptor_version }}
       environment:
         HOME: "{{ recryptor_home }}"
