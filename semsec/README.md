@@ -14,6 +14,8 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
 
+Fresh-install ordering is not yet resolved. `pki.yml` copies the server TLS files into a directory owned by the `recryptor` user and can notify a recryptor restart. `recryptor.yml` creates that user and directory, but also starts the service in the same play. The operator handoff must resolve this dependency and the absent-service handler behavior before a fresh deployment.
+
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 
 ```
