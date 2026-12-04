@@ -166,7 +166,6 @@
       when: "'recryptor-server-tls' not in ansible_run_tags or inventory_hostname in groups.recryptorservers"
       tags: [recryptor-server-tls]
 
-    # Explicit opt-in keeps credential delivery separate from the normal PKI run.
     - name: Create the Pulsar recryptor client credential directory
       ansible.builtin.file:
         path: /etc/ssl/semsec/recryptor-client
@@ -175,7 +174,7 @@
         group: "{{ pulsar_user.name }}"
         mode: "0750"
       when: inventory_hostname in groups.pulsarservers
-      tags: [never, recryptor-client]
+      tags: [recryptor-client]
 
     - name: Deliver the Pulsar recryptor client private key
       ansible.builtin.copy:
@@ -187,7 +186,7 @@
       when: inventory_hostname in groups.pulsarservers
       no_log: true
       diff: false
-      tags: [never, recryptor-client]
+      tags: [recryptor-client]
 
     - name: Deliver the Pulsar recryptor client certificate
       ansible.builtin.copy:
@@ -197,7 +196,7 @@
         group: "{{ pulsar_user.name }}"
         mode: "0644"
       when: inventory_hostname in groups.pulsarservers
-      tags: [never, recryptor-client]
+      tags: [recryptor-client]
 
     - name: Create the recryptor client pin directory
       ansible.builtin.file:
@@ -207,7 +206,7 @@
         group: root
         mode: "0755"
       when: inventory_hostname in groups.recryptorservers
-      tags: [never, recryptor-client]
+      tags: [recryptor-client]
 
     - name: Deliver the Pulsar client public leaf to the recryptor
       ansible.builtin.copy:
@@ -217,7 +216,7 @@
         group: root
         mode: "0644"
       when: inventory_hostname in groups.recryptorservers
-      tags: [never, recryptor-client]
+      tags: [recryptor-client]
 
     - name: Copy the CA and the host certificate
       ansible.builtin.copy:
