@@ -6,27 +6,18 @@
     recryptor_user: recryptor
     recryptor_home: /srv/recryptor
     recryptor_repo: https://github.com/elixir-europe/crypt4gh-recryptor-service
-    recryptor_version: 25ed776
+    recryptor_version: "{{ semsec_recryptor_revision }}"
     recryptor_port: 61358
     recryptor_caroot: "{{ recryptor_home }}/mkcert"
     recryptor_workdir: "{{ recryptor_home }}/c4gh_recryptor_compute"
   tasks:
-    - name: Install packages
-      ansible.builtin.apt:
-        name: [mkcert, git, curl]
-        update_cache: true
-
-    - name: Install uv
-      ansible.builtin.shell: curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
-      args:
-        creates: /usr/local/bin/uv
-
     - name: Create service user
       ansible.builtin.user:
         name: "{{ recryptor_user }}"
         home: "{{ recryptor_home }}"
         system: true
         shell: /usr/sbin/nologin
+      tags: [recryptor-prepare]
 
     - name: Create directories
       ansible.builtin.file:
@@ -40,6 +31,120 @@
         - "{{ recryptor_caroot }}"
         - "{{ recryptor_workdir }}"
         - "{{ recryptor_workdir }}/certs"
+      tags: [recryptor-prepare]
+
+    - name: Check installed executable
+      ansible.builtin.stat:
+        path: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
+      register: recryptor_executable
+      failed_when: false
+      tags: [recryptor-prepare]
+
+    - name: Check installed revision record
+      ansible.builtin.stat:
+        path: "{{ recryptor_home }}/installed-revision"
+      register: recryptor_revision_record
+      failed_when: false
+      tags: [recryptor-prepare]
+
+    - name: Read installed revision
+      ansible.builtin.slurp:
+        src: "{{ recryptor_home }}/installed-revision"
+      register: recryptor_installed_revision
+      when: recryptor_revision_record.stat.exists | default(false)
+      failed_when: false
+      tags: [recryptor-prepare]
+
+    - name: Gather installed services
+      ansible.builtin.service_facts:
+      tags: [recryptor-prepare]
+
+    - name: Stop the previous service before upgrading
+      ansible.builtin.systemd_service:
+        name: recryptor
+        state: stopped
+      when:
+        - "'recryptor.service' in ansible_facts.services"
+        - >-
+          ansible_facts.services['recryptor.service'].status | default('unknown') != 'not-found' or
+          ansible_facts.services['recryptor.service'].state | default('unknown') == 'running'
+        - >-
+          not (recryptor_executable.stat.exists | default(false)) or
+          (recryptor_installed_revision.content | default('')) not in
+          [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
+      tags: [recryptor-prepare]
+
+    - name: Disable the previous service before upgrading
+      ansible.builtin.systemd_service:
+        name: recryptor
+        enabled: false
+      when:
+        - "'recryptor.service' in ansible_facts.services"
+        - ansible_facts.services['recryptor.service'].status | default('unknown') != 'not-found'
+        - >-
+          not (recryptor_executable.stat.exists | default(false)) or
+          (recryptor_installed_revision.content | default('')) not in
+          [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
+      tags: [recryptor-prepare]
+
+    - name: Require authentication and private listener settings
+      ansible.builtin.assert:
+        that:
+          - recryptor_compute_client_secret is defined
+          - recryptor_compute_client_secret | length > 0
+          - recryptor_private_key_passphrase is defined
+          - recryptor_private_key_passphrase | length > 0
+          - recryptor_compute_client_secret is not search('[\r\n]')
+          - recryptor_private_key_passphrase is not search('[\r\n]')
+          - "'${' not in recryptor_compute_client_secret"
+          - "'${' not in recryptor_private_key_passphrase"
+          - recryptor_pulsar_host is defined
+          - recryptor_pulsar_host | trim | length > 0
+          - recryptor_pulsar_host | trim not in ['0.0.0.0', '*']
+          - recryptor_pulsar_host | trim is not search('^0{0,4}(?::0{0,4}){1,7}$')
+          - recryptor_pulsar_host | trim is not search('^0{0,4}(?::0{0,4}){1,6}:0\.0\.0\.0$')
+          - recryptor_pulsar_client_certificate is defined
+          - recryptor_pulsar_client_certificate is match('^/')
+        quiet: true
+      no_log: true
+
+    - name: Inspect required TLS files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ recryptor_workdir }}/certs/server.pem"
+        - "{{ recryptor_workdir }}/certs/server-key.pem"
+        - "{{ recryptor_pulsar_client_certificate }}"
+      register: recryptor_tls_files
+
+    - name: Require provisioned TLS files
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+        fail_msg: Required recryptor TLS file is missing or not a regular file.
+        quiet: true
+      loop: "{{ recryptor_tls_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Install packages
+      ansible.builtin.apt:
+        name: [mkcert, git, curl]
+        update_cache: true
+
+    - name: Install uv
+      ansible.builtin.shell: curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+      args:
+        creates: /usr/local/bin/uv
+
+    - name: Clear revision record before installation
+      ansible.builtin.file:
+        path: "{{ recryptor_home }}/installed-revision"
+        state: absent
+      when: >-
+        not (recryptor_executable.stat.exists | default(false)) or
+        (recryptor_installed_revision.content | default('')) not in
+        [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
 
     - name: Install recryptor service
       become_user: "{{ recryptor_user }}"
@@ -50,9 +155,21 @@
         HOME: "{{ recryptor_home }}"
         UV_TOOL_DIR: "{{ recryptor_home }}/uv-tools"
         UV_TOOL_BIN_DIR: "{{ recryptor_home }}/bin"
-      args:
-        creates: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
+      when: >-
+        not (recryptor_executable.stat.exists | default(false)) or
+        (recryptor_installed_revision.content | default('')) not in
+        [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
+      register: recryptor_install
       notify: Restart recryptor
+
+    - name: Record installed revision after successful installation
+      ansible.builtin.copy:
+        dest: "{{ recryptor_home }}/installed-revision"
+        content: "{{ recryptor_version }}\n"
+        owner: "{{ recryptor_user }}"
+        group: "{{ recryptor_user }}"
+        mode: "0640"
+      when: recryptor_install is changed
 
     # Root installs the CA in the system store, so the service's own mkcert -install is a no-op
     - name: Create mkcert CA and install it in the system trust store
@@ -80,17 +197,26 @@
           port: {{ recryptor_port }}
           ssl_certfile: server.pem
           ssl_keyfile: server-key.pem
+          keycloak_introspection_url: {{ (recryptor_keycloak_issuer ~ '/protocol/openid-connect/token/introspect') | to_json }}
+          keycloak_issuer: {{ recryptor_keycloak_issuer | to_json }}
+          keycloak_audience: {{ recryptor_keycloak_audience | to_json }}
+          keycloak_client_id: {{ recryptor_compute_client_id | to_json }}
+          pulsar_host: {{ recryptor_pulsar_host | to_json }}
+          pulsar_port: 61359
+          pulsar_client_certificate: {{ recryptor_pulsar_client_certificate | to_json }}
       notify: Restart recryptor
 
-    - name: Write compute key passphrase
+    - name: Write protected recryptor settings
       ansible.builtin.copy:
         dest: "{{ recryptor_home }}/.env"
         owner: "{{ recryptor_user }}"
         group: "{{ recryptor_user }}"
         mode: "0600"
         content: |
-          C4GH_RECRYPTOR_PRIVATE_KEY_PASSPHRASE={{ recryptor_private_key_passphrase }}
+          C4GH_RECRYPTOR_PRIVATE_KEY_PASSPHRASE='{{ recryptor_private_key_passphrase | replace('\\', '\\\\') | replace("'", "\\'") }}'
+          C4GH_RECRYPTOR_KEYCLOAK_CLIENT_SECRET='{{ recryptor_compute_client_secret | replace('\\', '\\\\') | replace("'", "\\'") }}'
       no_log: true
+      diff: false
       notify: Restart recryptor
 
     - name: Install systemd unit
@@ -113,4 +239,3 @@
         name: recryptor
         state: restarted
         daemon_reload: true
-
