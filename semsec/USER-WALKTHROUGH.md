@@ -1,10 +1,8 @@
 # Walkthrough: the SemSec demo as a user
 
-> **Legacy instructions:** This walkthrough describes the earlier unauthenticated `25ed776` service. Do not use its installation, sign-in, or diagnostic commands for the authenticated deployment. The authenticated user-service revision, exact callback, browser trust, and sign-in instructions remain to be confirmed. See the [operator handoff](RECRYPTOR-AUTH-OPERATIONS.md) for the deployment prerequisites.
-
 This walkthrough runs the demo the way a researcher would. You encrypt a file on your own machine, upload it to https://galaxy.semsec.bsc.es, allow Galaxy's jobs to use it, run a tool on it and decrypt the result at home. Step 7 then does the same with a file from the European Genome-phenome Archive (EGA). Your private key never leaves your machine: Galaxy only ever sees encrypted data and a short-lived grant.
 
-Two pieces run on your side: the web browser and the **user service** (`crypt4gh-recryptor-service user`). The user service holds your Crypt4GH key pair. When you click the key icon of a dataset, the browser asks the user service to re-encrypt the dataset's header for Galaxy's compute service. The user service needs to reach that compute service, at `recryptor.semsec.bsc.es`.
+Two pieces run on your side: the web browser and the **user service** (`crypt4gh-recryptor-service user`). The user service holds your Crypt4GH key pair. When you click the key icon of a dataset, the browser asks the user service to re-encrypt the dataset's header for Galaxy's compute service. The user service needs to reach that compute service, at `recryptor.semsec.bsc.es`. The compute service only answers users who signed in with their SemSec account at https://auth.semsec.bsc.es, the account behind Galaxy's SemSec login.
 
 Steps 1 to 4 and 8 run on your machine and differ per system. Steps 5 to 7 are in Galaxy and on the EGA website, and are the same for everyone.
 
@@ -22,7 +20,7 @@ In an Ubuntu (WSL) window:
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@25ed776"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -32,7 +30,7 @@ With [Homebrew](https://brew.sh):
 
 ```
 brew install mkcert nss uv
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@25ed776"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -51,7 +49,7 @@ On Debian or Ubuntu (other distributions have `mkcert` and the NSS tools under s
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@25ed776"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -61,17 +59,23 @@ This is the same on all systems; on Windows, run it in the Ubuntu (WSL) window.
 
 The service keeps its keys and settings in `c4gh_recryptor_user/` under the directory it starts from. You create its key pair first. The key is not protected by a passphrase, since the service can't yet open a key that has one, so keep the folder private. The first start then creates a `localhost` certificate. It also runs `mkcert -install`, which adds mkcert's certificate authority to your system and may ask for your password once.
 
-The service starts helper programs from its own tool folder, so that folder goes on the `PATH`.
+The service starts helper programs from its own tool folder, so that folder goes on the `PATH`. The `C4GH_RECRYPTOR_` variables tell it where the compute service and the SemSec sign-in are, and allow Galaxy's web page to call it.
 
 ```
 mkdir -p ~/semsec/c4gh_recryptor_user/user_keys && cd ~/semsec && chmod 700 c4gh_recryptor_user
 crypt4gh-keygen --nocrypt --sk c4gh_recryptor_user/user_keys/user_key.priv --pk c4gh_recryptor_user/user_keys/user_key.pub
 export PATH="$(uv tool dir)/crypt4gh-recryptor-service/bin:$PATH"
 export C4GH_RECRYPTOR_COMPUTE_HOST=recryptor.semsec.bsc.es C4GH_RECRYPTOR_COMPUTE_PORT=443
+export C4GH_RECRYPTOR_ALLOWED_ORIGINS='["https://galaxy.semsec.bsc.es"]'
+export C4GH_RECRYPTOR_KEYCLOAK_ISSUER=https://auth.semsec.bsc.es/realms/semsec
+export C4GH_RECRYPTOR_KEYCLOAK_CLIENT_ID=recryptor-user
+export C4GH_RECRYPTOR_KEYCLOAK_CALLBACK_URL=https://localhost:61357/auth/callback
 crypt4gh-recryptor-service user
 ```
 
-The settings file the service writes, `c4gh_recryptor_user/c4gh_config.yml`, still shows `localhost` for the compute service. The two `C4GH_RECRYPTOR_COMPUTE_` variables take priority, so set them each time you start the service.
+The settings file the service writes, `c4gh_recryptor_user/c4gh_config.yml`, still shows `localhost` for the compute service. The `C4GH_RECRYPTOR_` variables take priority, so set them each time you start the service.
+
+When it has started, the service opens your browser at the SemSec sign-in page. Sign in with your SemSec account. If no browser opens (for example in WSL), copy the sign-in link the service prints into your browser. The sign-in lasts until its token expires; then restart the service and sign in again.
 
 Leave it running. In a second window, check it answers:
 
@@ -183,5 +187,6 @@ crypt4gh decrypt --sk c4gh_recryptor_user/user_keys/user_key.priv < ~/Downloads/
 ## If the key icon fails
 
 - "Could not reach the user service": the service from step 2 isn't running, or the browser doesn't trust its certificate (step 3).
-- An error mentioning the compute service: the user service can't reach `recryptor.semsec.bsc.es`. Check with `curl -sS -X POST https://recryptor.semsec.bsc.es/get_compute_key_info` (on Windows, in WSL). A reachable service answers with a "Field required" error, since the check sends no key.
+- An error mentioning the compute service: the user service can't reach `recryptor.semsec.bsc.es`. Check with `curl -sS -X POST https://recryptor.semsec.bsc.es/get_compute_key_info` (on Windows, in WSL). A reachable service answers "Authentication required", since the check sends no sign-in token.
+- An error about authentication or sign-in: the user service has no valid sign-in. Restart it and sign in again (step 2).
 - The service still calls the old compute address after you changed it: the first start wrote the settings to `c4gh_recryptor_user/c4gh_config.yml`. Set `compute_host` and `compute_port` there as well.
