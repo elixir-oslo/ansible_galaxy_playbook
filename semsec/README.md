@@ -14,7 +14,11 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
 
-Fresh-install ordering is not yet resolved. `pki.yml` copies the server TLS files into a directory owned by the `recryptor` user and can notify a recryptor restart. `recryptor.yml` creates that user and directory, but also starts the service in the same play. The operator handoff must resolve this dependency and the absent-service handler behavior before a fresh deployment.
+For a fresh install or upgrade, prepare the `recryptor` user and directories with the `recryptor-prepare` tag on `recryptor.yml` before provisioning certificates. This phase does not install or start the service. If the existing executable is missing or its revision record differs from the selected revision, it stops and disables the existing service until the full recryptor play succeeds. An operator must confirm that an old unauthenticated listener is stopped before continuing.
+
+Issue the CA and certificates on the control node with the `ca` tag on `pki.yml`. Then select the `recryptor-server-tls` tag on `pki.yml` for the recryptor host to install its server TLS files. Once the Pulsar credential boundary is resolved and delivery is separately authorized, select the `recryptor-client` delivery tasks for Pulsar and the recryptor. Only after the server files, public pin, private listener address, and authentication secrets are in place should the operator run `recryptor.yml` normally to install and start the authenticated service.
+
+The PKI restart handler skips an absent or stopped recryptor service, a missing executable, or a service whose installed revision record does not match the selected revision. The record is not proof of the binary's identity; the operator must verify the installed revision and service state. The opt-in Pulsar public-leaf delivery does not restart the service; coordinate its reload during the paused renewal procedure below. These steps and their effects are not yet verified on the deployment.
 
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 

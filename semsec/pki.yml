@@ -116,22 +116,53 @@
   hosts: all
   become: true
   tasks:
+    - name: Gather recryptor service facts
+      ansible.builtin.service_facts:
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Check the recryptor executable
+      ansible.builtin.stat:
+        path: /srv/recryptor/bin/crypt4gh-recryptor-service
+      register: __semsec_recryptor_executable
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Check the recryptor revision record
+      ansible.builtin.stat:
+        path: /srv/recryptor/installed-revision
+      register: __semsec_recryptor_revision_file
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Read the recryptor revision record
+      ansible.builtin.slurp:
+        src: /srv/recryptor/installed-revision
+      register: __semsec_recryptor_revision
+      when:
+        - inventory_hostname in groups.recryptorservers
+        - __semsec_recryptor_revision_file.stat.exists | default(false)
+      tags: [recryptor-server-tls]
+
     - name: Add the CA to the system trust store
       ansible.builtin.copy:
         src: "{{ semsec_pki_dir }}/ca.pem"
         dest: /usr/local/share/ca-certificates/semsec-internal-ca.crt
         mode: "0644"
       register: __semsec_ca_store
+      tags: [recryptor-server-tls]
 
     - name: Update the system trust store
       ansible.builtin.command: update-ca-certificates
       when: __semsec_ca_store is changed
+      tags: [recryptor-server-tls]
 
     - name: Create the certificate directory
       ansible.builtin.file:
         path: /etc/ssl/semsec
         state: directory
         mode: "0755"
+      tags: [recryptor-server-tls]
 
     # Explicit opt-in keeps credential delivery separate from the normal PKI run.
     - name: Create the Pulsar recryptor client credential directory
@@ -252,6 +283,7 @@
         - {src: "{{ inventory_hostname }}-key.pem", dest: server-key.pem}
       when: inventory_hostname in groups.recryptorservers
       notify: Restart recryptor
+      tags: [recryptor-server-tls]
 
     - name: Keycloak certificate directory
       ansible.builtin.file:
@@ -301,4 +333,8 @@
       ansible.builtin.systemd_service:
         name: recryptor
         state: restarted
-      when: inventory_hostname in groups.recryptorservers
+      when:
+        - inventory_hostname in groups.recryptorservers
+        - (ansible_facts.services | default({})).get('recryptor.service', {}).get('state') == 'running'
+        - __semsec_recryptor_executable.stat.exists | default(false)
+        - (__semsec_recryptor_revision.content | default('') | b64decode | trim) == semsec_recryptor_revision

@@ -6,11 +6,68 @@
     recryptor_user: recryptor
     recryptor_home: /srv/recryptor
     recryptor_repo: https://github.com/elixir-europe/crypt4gh-recryptor-service
-    recryptor_version: b1ad4834b5765ca4f52b9275b4096bb398953207
+    recryptor_version: "{{ semsec_recryptor_revision }}"
     recryptor_port: 61358
     recryptor_caroot: "{{ recryptor_home }}/mkcert"
     recryptor_workdir: "{{ recryptor_home }}/c4gh_recryptor_compute"
   tasks:
+    - name: Create service user
+      ansible.builtin.user:
+        name: "{{ recryptor_user }}"
+        home: "{{ recryptor_home }}"
+        system: true
+        shell: /usr/sbin/nologin
+      tags: [recryptor-prepare]
+
+    - name: Create directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ recryptor_user }}"
+        group: "{{ recryptor_user }}"
+        mode: "0750"
+      loop:
+        - "{{ recryptor_home }}"
+        - "{{ recryptor_caroot }}"
+        - "{{ recryptor_workdir }}"
+        - "{{ recryptor_workdir }}/certs"
+      tags: [recryptor-prepare]
+
+    - name: Check installed executable
+      ansible.builtin.stat:
+        path: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
+      register: recryptor_executable
+      tags: [recryptor-prepare]
+
+    - name: Check installed revision record
+      ansible.builtin.stat:
+        path: "{{ recryptor_home }}/installed-revision"
+      register: recryptor_revision_record
+      tags: [recryptor-prepare]
+
+    - name: Read installed revision
+      ansible.builtin.slurp:
+        src: "{{ recryptor_home }}/installed-revision"
+      register: recryptor_installed_revision
+      when: recryptor_revision_record.stat.exists
+      tags: [recryptor-prepare]
+
+    - name: Gather installed services
+      ansible.builtin.service_facts:
+      tags: [recryptor-prepare]
+
+    - name: Stop the previous service before upgrading
+      ansible.builtin.systemd_service:
+        name: recryptor
+        state: stopped
+        enabled: false
+      when:
+        - "'recryptor.service' in ansible_facts.services"
+        - >-
+          not recryptor_executable.stat.exists or
+          (recryptor_installed_revision.content | default('') | b64decode | trim) != recryptor_version
+      tags: [recryptor-prepare]
+
     - name: Require authentication and private listener settings
       ansible.builtin.assert:
         that:
@@ -32,6 +89,25 @@
         quiet: true
       no_log: true
 
+    - name: Inspect required TLS files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ recryptor_workdir }}/certs/server.pem"
+        - "{{ recryptor_workdir }}/certs/server-key.pem"
+        - "{{ recryptor_pulsar_client_certificate }}"
+      register: recryptor_tls_files
+
+    - name: Require provisioned TLS files
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+        fail_msg: Required recryptor TLS file is missing or not a regular file.
+        quiet: true
+      loop: "{{ recryptor_tls_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Install packages
       ansible.builtin.apt:
         name: [mkcert, git, curl]
@@ -41,55 +117,6 @@
       ansible.builtin.shell: curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
       args:
         creates: /usr/local/bin/uv
-
-    - name: Create service user
-      ansible.builtin.user:
-        name: "{{ recryptor_user }}"
-        home: "{{ recryptor_home }}"
-        system: true
-        shell: /usr/sbin/nologin
-
-    - name: Create directories
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: directory
-        owner: "{{ recryptor_user }}"
-        group: "{{ recryptor_user }}"
-        mode: "0750"
-      loop:
-        - "{{ recryptor_home }}"
-        - "{{ recryptor_caroot }}"
-        - "{{ recryptor_workdir }}"
-        - "{{ recryptor_workdir }}/certs"
-
-    - name: Check installed executable
-      ansible.builtin.stat:
-        path: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
-      register: recryptor_executable
-
-    - name: Check installed revision record
-      ansible.builtin.stat:
-        path: "{{ recryptor_home }}/installed-revision"
-      register: recryptor_revision_record
-
-    - name: Read installed revision
-      ansible.builtin.slurp:
-        src: "{{ recryptor_home }}/installed-revision"
-      register: recryptor_installed_revision
-      when: recryptor_revision_record.stat.exists
-
-    - name: Gather installed services
-      ansible.builtin.service_facts:
-
-    - name: Stop the previous service before upgrading
-      ansible.builtin.systemd_service:
-        name: recryptor
-        state: stopped
-      when:
-        - "'recryptor.service' in ansible_facts.services"
-        - >-
-          not recryptor_executable.stat.exists or
-          (recryptor_installed_revision.content | default('') | b64decode | trim) != recryptor_version
 
     - name: Clear revision record before installation
       ansible.builtin.file:
