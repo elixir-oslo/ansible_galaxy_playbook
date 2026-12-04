@@ -140,3 +140,51 @@
           token.response.type.bearer.lower-case: "false"
           use.refresh.tokens: "true"
       delegate_to: localhost
+
+    - name: Client recryptor user
+      community.general.keycloak_client:
+        <<: *keycloak_auth
+        realm: semsec
+        client_id: "{{ recryptor_user_client_id }}"
+        enabled: true
+        protocol: openid-connect
+        public_client: true
+        standard_flow_enabled: true
+        implicit_flow_enabled: false
+        direct_access_grants_enabled: false
+        service_accounts_enabled: false
+        redirect_uris:
+          - "{{ recryptor_redirect_uri }}"
+        attributes:
+          pkce.code.challenge.method: S256
+        protocol_mappers:
+          - name: recryptor-compute-audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.client.audience: "{{ recryptor_keycloak_audience }}"
+              access.token.claim: "true"
+              introspection.token.claim: "true"
+      delegate_to: localhost
+      no_log: true
+      diff: false
+
+    - name: Client recryptor compute
+      community.general.keycloak_client:
+        <<: *keycloak_auth
+        realm: semsec
+        client_id: "{{ recryptor_compute_client_id }}"
+        enabled: true
+        protocol: openid-connect
+        public_client: false
+        client_authenticator_type: client-secret
+        secret: >-
+          {{ recryptor_compute_client_secret if recryptor_compute_client_secret | length > 0
+             else undef(hint='recryptor compute secret must not be empty') }}
+        standard_flow_enabled: false
+        implicit_flow_enabled: false
+        direct_access_grants_enabled: false
+        service_accounts_enabled: false
+      delegate_to: localhost
+      no_log: true
+      diff: false
