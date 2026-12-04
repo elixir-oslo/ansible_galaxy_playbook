@@ -29,7 +29,9 @@ galaxy_job_config:
         remote_property_galaxy_home: "{{ pulsar_galaxy_home }}"
         crypt4gh_recryptor_url: "{{ crypt4gh_recryptor_url }}"
         crypt4gh_recryptor_ca_cert: "{{ crypt4gh_recryptor_ca_cert }}"
-        crypt4gh_recryptor_verbose_errors: true
+        crypt4gh_recryptor_client_cert: /etc/ssl/semsec/recryptor-client/client.pem
+        crypt4gh_recryptor_client_key: /etc/ssl/semsec/recryptor-client/client-key.pem
+        crypt4gh_recryptor_verbose_errors: false
         cleanup_job: "{{ 'never' if semsec_debug_protected_jobs | bool else 'always' }}"
         singularity_enabled: true
         # The job's temp directory on the Pulsar host becomes /tmp, which is read-only in the image otherwise
