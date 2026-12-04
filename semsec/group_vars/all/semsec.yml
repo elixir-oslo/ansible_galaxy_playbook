@@ -5,9 +5,13 @@ pulsar_galaxy_home: "/srv/galaxy/server"
 crypt4gh_recryptor_url: "https://semsec-recryptor:61359"
 crypt4gh_recryptor_ca_cert: /etc/ssl/semsec/internal-ca.pem
 recryptor_pulsar_client_certificate: /etc/ssl/semsec/recryptor-pulsar-client.pem
+# The recryptor's listener for Pulsar binds to its private address
+recryptor_pulsar_host: "{{ hostvars[groups.recryptorservers[0]].ansible_host }}"
 
 # Keycloak clients shared by user sign-in and compute token introspection
 recryptor_user_client_id: recryptor-user
+# The user service runs on the user's own machine on port 61357
+recryptor_redirect_uri: https://localhost:61357/auth/callback
 recryptor_compute_client_id: recryptor-compute
 recryptor_keycloak_audience: "{{ recryptor_compute_client_id }}"
 recryptor_keycloak_issuer: https://auth.semsec.bsc.es/realms/semsec
