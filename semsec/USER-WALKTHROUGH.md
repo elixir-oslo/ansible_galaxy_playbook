@@ -11,7 +11,7 @@ Steps 1 to 4 and 8 run on your machine and differ per system. Steps 5 to 7 are i
 
 ## 1. Install the user service
 
-The service isn't on PyPI, so it's installed from git, at the commit the server runs. It needs `mkcert` to make its own `localhost` certificate, and `uv` to install Python tools. Both tools are installed for Python 3.12, since the `crypt4gh` library has no ready-made packages for the newest Python and would have to be compiled.
+The service isn't on PyPI, so it's installed from git at a pinned commit. It needs `mkcert` to make its own `localhost` certificate, and `uv` to install Python tools. Both tools are installed for Python 3.12, since the `crypt4gh` library has no ready-made packages for the newest Python and would have to be compiled.
 
 ### Windows
 
@@ -20,7 +20,7 @@ In an Ubuntu (WSL) window:
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -30,7 +30,7 @@ With [Homebrew](https://brew.sh):
 
 ```
 brew install mkcert nss uv
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -49,7 +49,7 @@ On Debian or Ubuntu (other distributions have `mkcert` and the NSS tools under s
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@36270f16499a1df0cb049da6d989f232a053a114"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -69,7 +69,6 @@ export C4GH_RECRYPTOR_COMPUTE_HOST=recryptor.semsec.bsc.es C4GH_RECRYPTOR_COMPUT
 export C4GH_RECRYPTOR_ALLOWED_ORIGINS='["https://galaxy.semsec.bsc.es"]'
 export C4GH_RECRYPTOR_KEYCLOAK_ISSUER=https://auth.semsec.bsc.es/realms/semsec
 export C4GH_RECRYPTOR_KEYCLOAK_CLIENT_ID=recryptor-user
-export C4GH_RECRYPTOR_KEYCLOAK_CALLBACK_URL=https://localhost:61357/auth/callback
 crypt4gh-recryptor-service user
 ```
 
