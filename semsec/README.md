@@ -14,6 +14,8 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
 
+The [recryptor authentication operator handoff](RECRYPTOR-AUTH-OPERATIONS.md) records the remaining prerequisites, BSC proposal, renewal and rollback, and deployment checks.
+
 For a fresh install or upgrade, prepare the `recryptor` user and directories with the `recryptor-prepare` tag on `recryptor.yml` before provisioning certificates. This phase does not install or start the service. If the existing executable is missing or its revision record differs from the selected revision, it stops and disables the existing service until the full recryptor play succeeds. An operator must confirm that an old unauthenticated listener is stopped before continuing.
 
 Issue the CA and certificates on the control node with the `ca` tag on `pki.yml`. Then select the `recryptor-server-tls` tag on `pki.yml` and limit the run to the recryptor host to install its server TLS files. Once the Pulsar credential boundary is resolved and delivery is separately authorized, select the `recryptor-client` delivery tasks for Pulsar and the recryptor. Only after the server files, public pin, private listener address, and authentication secrets are in place should the operator run `recryptor.yml` normally to install and start the authenticated service.
@@ -112,6 +114,8 @@ The same file also has a "FEGA Spain Outbox" template, for `outbox.spain.ega-arc
 The walltime limit is 1 hour. Galaxy only accepts compute keypairs valid for 1 day + the walltime + 1 hour, and the compute service only renews them in their last day, so authorizing fails for "walltime + 1 hour" before each renewal (see UPSTREAM.md). A short walltime keeps that window small.
 
 ## Tests
+
+The protected scripts below predate authenticated user sign-in. After authentication is enabled, `test-user-storage.sh` and `test-bam-index.sh` will fail unless the SemSec owner chooses to skip them with a reason pointing to the headless-browser follow-up. Their existing behavior remains unchanged. `test-reference-data.sh` keeps its existing operator conditions.
 
 `tests/test-user-storage.sh` runs the protected test end to end from the login node, with the API key on its standard input: `tests/test-user-storage.sh < ~/.galaxy-api-key`. It creates a storage with the demo key, a history on it, uploads an encrypted FASTQ and a text file, authorizes the encrypted one through the test user service, runs `cat1` on both, lists the bucket and decrypts the protected output with the user key.
 
