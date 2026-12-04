@@ -4,6 +4,7 @@ pulsar_url: "https://semsec-pulsar:8913/"
 pulsar_galaxy_home: "/srv/galaxy/server"
 crypt4gh_recryptor_url: "https://semsec-recryptor:61358"
 crypt4gh_recryptor_ca_cert: /etc/ssl/semsec/internal-ca.pem
+recryptor_pulsar_client_certificate: /etc/ssl/semsec/recryptor-pulsar-client.pem
 
 # Keycloak clients shared by user sign-in and compute token introspection
 recryptor_user_client_id: recryptor-user

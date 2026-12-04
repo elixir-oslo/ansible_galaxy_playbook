@@ -133,6 +133,59 @@
         state: directory
         mode: "0755"
 
+    # Explicit opt-in keeps credential delivery separate from the normal PKI run.
+    - name: Create the Pulsar recryptor client credential directory
+      ansible.builtin.file:
+        path: /etc/ssl/semsec/recryptor-client
+        state: directory
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0750"
+      when: inventory_hostname in groups.pulsarservers
+      tags: [never, recryptor-client]
+
+    - name: Deliver the Pulsar recryptor client private key
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        dest: /etc/ssl/semsec/recryptor-client/client-key.pem
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0640"
+      when: inventory_hostname in groups.pulsarservers
+      no_log: true
+      diff: false
+      tags: [never, recryptor-client]
+
+    - name: Deliver the Pulsar recryptor client certificate
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        dest: /etc/ssl/semsec/recryptor-client/client.pem
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0644"
+      when: inventory_hostname in groups.pulsarservers
+      tags: [never, recryptor-client]
+
+    - name: Create the recryptor client pin directory
+      ansible.builtin.file:
+        path: /etc/ssl/semsec
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: inventory_hostname in groups.recryptorservers
+      tags: [never, recryptor-client]
+
+    - name: Deliver the Pulsar client public leaf to the recryptor
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        dest: "{{ recryptor_pulsar_client_certificate }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: inventory_hostname in groups.recryptorservers
+      tags: [never, recryptor-client]
+
     - name: Copy the CA and the host certificate
       ansible.builtin.copy:
         src: "{{ semsec_pki_dir }}/{{ item.src }}"
