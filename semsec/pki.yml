@@ -150,6 +150,7 @@
         dest: /usr/local/share/ca-certificates/semsec-internal-ca.crt
         mode: "0644"
       register: __semsec_ca_store
+      when: "'recryptor-server-tls' not in ansible_run_tags or inventory_hostname in groups.recryptorservers"
       tags: [recryptor-server-tls]
 
     - name: Update the system trust store
@@ -162,6 +163,7 @@
         path: /etc/ssl/semsec
         state: directory
         mode: "0755"
+      when: "'recryptor-server-tls' not in ansible_run_tags or inventory_hostname in groups.recryptorservers"
       tags: [recryptor-server-tls]
 
     # Explicit opt-in keeps credential delivery separate from the normal PKI run.
@@ -337,4 +339,6 @@
         - inventory_hostname in groups.recryptorservers
         - (ansible_facts.services | default({})).get('recryptor.service', {}).get('state') == 'running'
         - __semsec_recryptor_executable.stat.exists | default(false)
-        - (__semsec_recryptor_revision.content | default('') | b64decode | trim) == semsec_recryptor_revision
+        - >-
+          (__semsec_recryptor_revision.content | default('')) in
+          [semsec_recryptor_revision | b64encode, (semsec_recryptor_revision ~ '\n') | b64encode]

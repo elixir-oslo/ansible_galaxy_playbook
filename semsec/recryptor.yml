@@ -37,19 +37,22 @@
       ansible.builtin.stat:
         path: "{{ recryptor_home }}/bin/crypt4gh-recryptor-service"
       register: recryptor_executable
+      failed_when: false
       tags: [recryptor-prepare]
 
     - name: Check installed revision record
       ansible.builtin.stat:
         path: "{{ recryptor_home }}/installed-revision"
       register: recryptor_revision_record
+      failed_when: false
       tags: [recryptor-prepare]
 
     - name: Read installed revision
       ansible.builtin.slurp:
         src: "{{ recryptor_home }}/installed-revision"
       register: recryptor_installed_revision
-      when: recryptor_revision_record.stat.exists
+      when: recryptor_revision_record.stat.exists | default(false)
+      failed_when: false
       tags: [recryptor-prepare]
 
     - name: Gather installed services
@@ -60,12 +63,28 @@
       ansible.builtin.systemd_service:
         name: recryptor
         state: stopped
-        enabled: false
       when:
         - "'recryptor.service' in ansible_facts.services"
         - >-
-          not recryptor_executable.stat.exists or
-          (recryptor_installed_revision.content | default('') | b64decode | trim) != recryptor_version
+          ansible_facts.services['recryptor.service'].status | default('unknown') != 'not-found' or
+          ansible_facts.services['recryptor.service'].state | default('unknown') == 'running'
+        - >-
+          not (recryptor_executable.stat.exists | default(false)) or
+          (recryptor_installed_revision.content | default('')) not in
+          [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
+      tags: [recryptor-prepare]
+
+    - name: Disable the previous service before upgrading
+      ansible.builtin.systemd_service:
+        name: recryptor
+        enabled: false
+      when:
+        - "'recryptor.service' in ansible_facts.services"
+        - ansible_facts.services['recryptor.service'].status | default('unknown') != 'not-found'
+        - >-
+          not (recryptor_executable.stat.exists | default(false)) or
+          (recryptor_installed_revision.content | default('')) not in
+          [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
       tags: [recryptor-prepare]
 
     - name: Require authentication and private listener settings
@@ -123,8 +142,9 @@
         path: "{{ recryptor_home }}/installed-revision"
         state: absent
       when: >-
-        not recryptor_executable.stat.exists or
-        (recryptor_installed_revision.content | default('') | b64decode | trim) != recryptor_version
+        not (recryptor_executable.stat.exists | default(false)) or
+        (recryptor_installed_revision.content | default('')) not in
+        [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
 
     - name: Install recryptor service
       become_user: "{{ recryptor_user }}"
@@ -136,8 +156,9 @@
         UV_TOOL_DIR: "{{ recryptor_home }}/uv-tools"
         UV_TOOL_BIN_DIR: "{{ recryptor_home }}/bin"
       when: >-
-        not recryptor_executable.stat.exists or
-        (recryptor_installed_revision.content | default('') | b64decode | trim) != recryptor_version
+        not (recryptor_executable.stat.exists | default(false)) or
+        (recryptor_installed_revision.content | default('')) not in
+        [recryptor_version | b64encode, (recryptor_version ~ '\n') | b64encode]
       register: recryptor_install
       notify: Restart recryptor
 
