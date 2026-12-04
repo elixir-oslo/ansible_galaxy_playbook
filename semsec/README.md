@@ -12,6 +12,16 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 ## Run
 
+The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
+
+The [recryptor authentication operator handoff](RECRYPTOR-AUTH-OPERATIONS.md) records the remaining prerequisites, BSC proposal, renewal and rollback, and deployment checks.
+
+For a fresh install or upgrade, prepare the `recryptor` user and directories with the `recryptor-prepare` tag on `recryptor.yml` before provisioning certificates. This phase does not install or start the service. If the existing executable is missing or its revision record differs from the selected revision, it stops and disables the existing service until the full recryptor play succeeds. An operator must confirm that an old unauthenticated listener is stopped before continuing.
+
+After the Pulsar credential boundary is resolved and deployment is separately authorized, run the normal `pki.yml` provisioning sequence to issue and deliver the certificates. It requires the Pulsar service group to exist. Only after the server files, public pin, private listener address, and authentication secrets are in place should the operator run `recryptor.yml` normally to install and start the authenticated service. The `ca`, `recryptor-server-tls`, and `recryptor-client` tags remain available for separately planned operations; limit a `recryptor-server-tls` run to the recryptor host.
+
+The PKI restart handler skips an absent or stopped recryptor service, a missing executable, or a service whose installed revision record does not match the selected revision. The record is not proof of the binary's identity; the operator must verify the installed revision and service state. Pulsar public-leaf delivery does not restart the service; coordinate its reload during the paused renewal procedure below. These steps and their effects are not yet verified on the deployment.
+
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 
 ```
@@ -20,7 +30,7 @@ cd semsec
 ../venv/bin/ansible-playbook hosts.yml recryptor.yml s3.yml pki.yml keycloak.yml cvmfs.yml galaxy.yml pulsar.yml openbao.yml
 ```
 
-Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
+Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `recryptor_compute_client_secret`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
 
 To test another Galaxy commit, set `galaxy_commit_id` in `group_vars/galaxyservers/galaxy.yml` and rerun `galaxy.yml pulsar.yml`.
 
@@ -41,6 +51,18 @@ The login-node proxy connects to Galaxy and the recryptor over HTTPS and checks 
 
 User storages created with the old `http://semsec-galaxy:8443` endpoint stop working when RustFS switches to TLS. Create them again with `https://`.
 
+### Pulsar client credential boundary
+
+The private recryptor listener is intended to accept a dedicated Pulsar client certificate. The certificate is public; its private key must be available to the trusted Pulsar stage-in and output-encryption steps, but not to tool containers or other jobs. Mutual TLS identifies a holder of the key, not a particular program or job. A tool that obtains the key and can reach the listener could use it. A tool that can invoke trusted code as an unrestricted recryption proxy could also use that authority. Ansible Vault protects encrypted secrets at rest on the control node; it does not establish isolation of a key available on Pulsar.
+
+The compute deployer is responsible for protecting the key, compute headers, job files, and plaintext, and for controlling trusted invocation. Before enabling the private listener path, identify the effective trusted and tool identities, the key path and permissions, the complete container mounts including Apptainer system binds, network reachability, and the controls that keep the key and trusted invocation out of tool reach. File permissions alone do not isolate a tool running as the same identity, and a read-only mount does not prevent reads.
+
+The pinned Galaxy revision writes compute headers and key references in the job's `configs` directory, which is included in its default Pulsar tool mounts. A tool with permission to read the plan could obtain those headers. The Galaxy PR discusses this risk and a later mitigation in [galaxy#23986](https://github.com/galaxyproject/galaxy/pull/23986#issuecomment-7187869472); do not assume that mitigation is in the pinned revision. Cross-job isolation, effective mounts, key access, and protection against unauthorized invocation remain unverified for this deployment.
+
+The normal `pki.yml` run issues a separate Pulsar client key and certificate on the control node and delivers them to Pulsar and the public leaf to the recryptor. The delivery requires an existing Pulsar service group. It places the pair in `/etc/ssl/semsec/recryptor-client/` on Pulsar, with directory mode `0750` and key mode `0640`, owned by root and grouped to the Pulsar user. It copies only the public leaf to `recryptor_pulsar_client_certificate` on the recryptor; the default is `/etc/ssl/semsec/recryptor-pulsar-client.pem`. If that path is overridden, its parent directory must already exist. The public leaf delivery does not restart the recryptor. The Galaxy destination is configured to use the pair on Pulsar and the private listener on port `61359`; this configuration has not been deployed or verified.
+
+Do not enable the path until the required boundary and delivery are resolved. After separately authorized deployment, operators must verify the boundary and delivery as described in the [deployment checks](../docs/superpowers/specs/2026-12-03-semsec-recryptor-auth-deployment-design.md#acceptance-and-verification). Do not report the boundary as verified until those checks pass. The recryptor must pin only that public leaf, not the issuing CA. Coordinate renewal and service reload while the protected workflow is paused; do not use an unattended PKI run to switch the single trusted pin.
+
 ## Keycloak
 
 Keycloak runs on semsec-keycloak in Docker Compose under `/opt/keycloak`, next to its own PostgreSQL, and is public at `https://auth.semsec.bsc.es` through the login node. `keycloak.yml` writes the Compose file, puts the secrets in `/opt/keycloak/keycloak.env` (readable by root only) and starts both containers. It then makes sure the `semsec` realm and the `galaxy` client exist. Users and the rest of the realm live only in the database, and the playbook leaves them alone. `pki.yml` installs the certificate in `/opt/keycloak/certs`, which the Compose file mounts into the container for HTTPS on port 8443. Only port 8443 is published: PostgreSQL (5432) is only reachable inside Docker. Keycloak runs in production mode (`start`) with its hostname set to `auth.semsec.bsc.es`, so it builds its links from that name whatever host the request came in on.
@@ -48,6 +70,12 @@ Keycloak runs on semsec-keycloak in Docker Compose under `/opt/keycloak`, next t
 Keycloak only reads the bootstrap admin login on its very first start. `keycloak_admin_user` and `keycloak_admin_password` must match the current admin of the master realm, since the realm tasks log in with them.
 
 Galaxy offers login through the `semsec` realm next to its own accounts. The client is `galaxy`, with redirect URI `https://galaxy.semsec.bsc.es/authnz/keycloak/callback` and PKCE (S256). Its secret is `galaxy_keycloak_client_secret` in the secrets.
+
+The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The proposed `https://localhost:61357/auth/callback` is not a confirmed deployment value.
+
+Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address. `recryptor_pulsar_client_certificate` names the public leaf delivered to the recryptor. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is an offline reviewed candidate, not a deployment-approved release. Confirm its availability after merging the recryptor before deployment.
+
+The compute client secret and compute key passphrase must not contain a newline, carriage return, or `${`. The playbook rejects these values because the service reads them from a dotenv file.
 
 ## Storage
 
@@ -86,6 +114,8 @@ The same file also has a "FEGA Spain Outbox" template, for `outbox.spain.ega-arc
 The walltime limit is 1 hour. Galaxy only accepts compute keypairs valid for 1 day + the walltime + 1 hour, and the compute service only renews them in their last day, so authorizing fails for "walltime + 1 hour" before each renewal (see UPSTREAM.md). A short walltime keeps that window small.
 
 ## Tests
+
+The protected scripts below predate authenticated user sign-in. After authentication is enabled, `test-user-storage.sh` and `test-bam-index.sh` will fail unless the SemSec owner chooses to skip them with a reason pointing to the headless-browser follow-up. Their existing behavior remains unchanged. `test-reference-data.sh` keeps its existing operator conditions.
 
 `tests/test-user-storage.sh` runs the protected test end to end from the login node, with the API key on its standard input: `tests/test-user-storage.sh < ~/.galaxy-api-key`. It creates a storage with the demo key, a history on it, uploads an encrypted FASTQ and a text file, authorizes the encrypted one through the test user service, runs `cat1` on both, lists the bucket and decrypts the protected output with the user key.
 

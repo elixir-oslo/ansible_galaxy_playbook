@@ -1,5 +1,7 @@
 # Walkthrough: the SemSec demo as a user
 
+> **Legacy instructions:** This walkthrough describes the earlier unauthenticated `25ed776` service. Do not use its installation, sign-in, or diagnostic commands for the authenticated deployment. The authenticated user-service revision, exact callback, browser trust, and sign-in instructions remain to be confirmed. See the [operator handoff](RECRYPTOR-AUTH-OPERATIONS.md) for the deployment prerequisites.
+
 This walkthrough runs the demo the way a researcher would. You encrypt a file on your own machine, upload it to https://galaxy.semsec.bsc.es, allow Galaxy's jobs to use it, run a tool on it and decrypt the result at home. Step 7 then does the same with a file from the European Genome-phenome Archive (EGA). Your private key never leaves your machine: Galaxy only ever sees encrypted data and a short-lived grant.
 
 Two pieces run on your side: the web browser and the **user service** (`crypt4gh-recryptor-service user`). The user service holds your Crypt4GH key pair. When you click the key icon of a dataset, the browser asks the user service to re-encrypt the dataset's header for Galaxy's compute service. The user service needs to reach that compute service, at `recryptor.semsec.bsc.es`.
