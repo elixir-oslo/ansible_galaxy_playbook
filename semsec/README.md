@@ -43,6 +43,16 @@ The login-node proxy connects to Galaxy and the recryptor over HTTPS and checks 
 
 User storages created with the old `http://semsec-galaxy:8443` endpoint stop working when RustFS switches to TLS. Create them again with `https://`.
 
+### Pulsar client credential boundary
+
+The private recryptor listener is intended to accept a dedicated Pulsar client certificate. The certificate is public; its private key must be available to the trusted Pulsar stage-in and output-encryption steps, but not to tool containers or other jobs. Mutual TLS identifies a holder of the key, not a particular program or job. A tool that obtains the key and can reach the listener could use it. A tool that can invoke trusted code as an unrestricted recryption proxy could also use that authority. Ansible Vault protects encrypted secrets at rest on the control node; it does not establish isolation of a key available on Pulsar.
+
+The compute deployer is responsible for protecting the key, compute headers, job files, and plaintext, and for controlling trusted invocation. Before enabling the private listener path, identify the effective trusted and tool identities, the key path and permissions, the complete container mounts including Apptainer system binds, and the controls that keep the key and trusted invocation out of tool reach. File permissions alone do not isolate a tool running as the same identity, and a read-only mount does not prevent reads.
+
+The pinned Galaxy revision writes compute headers and key references in the job's `configs` directory, which is included in its default Pulsar tool mounts. A tool with permission to read the plan could obtain those headers. The Galaxy PR discusses this risk and a later mitigation in [galaxy#23986](https://github.com/galaxyproject/galaxy/pull/23986#issuecomment-7187869472); do not assume that mitigation is in the pinned revision. Cross-job isolation, effective mounts, key access, and protection against unauthorized invocation remain unverified for this deployment.
+
+The current `pki.yml` prepares issuance of a separate Pulsar client key and certificate on the control node. It does not yet deliver the pair to Pulsar or the public leaf to the recryptor. Do not enable the path until the required boundary and delivery are resolved. The recryptor must pin only that public leaf, not the issuing CA.
+
 ## Keycloak
 
 Keycloak runs on semsec-keycloak in Docker Compose under `/opt/keycloak`, next to its own PostgreSQL, and is public at `https://auth.semsec.bsc.es` through the login node. `keycloak.yml` writes the Compose file, puts the secrets in `/opt/keycloak/keycloak.env` (readable by root only) and starts both containers. It then makes sure the `semsec` realm and the `galaxy` client exist. Users and the rest of the realm live only in the database, and the playbook leaves them alone. `pki.yml` installs the certificate in `/opt/keycloak/certs`, which the Compose file mounts into the container for HTTPS on port 8443. Only port 8443 is published: PostgreSQL (5432) is only reachable inside Docker. Keycloak runs in production mode (`start`) with its hostname set to `auth.semsec.bsc.es`, so it builds its links from that name whatever host the request came in on.
