@@ -76,6 +76,42 @@
       loop_control:
         label: "{{ item.item }}"
 
+    - name: Recryptor Pulsar client private key
+      community.crypto.openssl_privatekey:
+        path: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        format: pkcs8
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Recryptor Pulsar client signing request
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        common_name: SemSec Pulsar recryptor client
+        use_common_name_for_san: false
+        basic_constraints: ["CA:FALSE"]
+        basic_constraints_critical: true
+        key_usage: [digitalSignature]
+        key_usage_critical: true
+        extended_key_usage: [clientAuth]
+        extended_key_usage_critical: true
+      register: __semsec_recryptor_pulsar_client_csr
+      changed_when: false
+      no_log: true
+      diff: false
+
+    - name: Recryptor Pulsar client certificate
+      community.crypto.x509_certificate:
+        path: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        csr_content: "{{ __semsec_recryptor_pulsar_client_csr.csr }}"
+        provider: ownca
+        ownca_path: "{{ semsec_pki_dir }}/ca.pem"
+        ownca_privatekey_path: "{{ semsec_pki_dir }}/ca-key.pem"
+        ownca_not_after: "+825d"
+        mode: "0644"
+      no_log: true
+      diff: false
+
 - name: Trust the internal CA and install the host certificates
   hosts: all
   become: true
