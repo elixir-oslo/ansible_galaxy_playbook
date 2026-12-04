@@ -73,7 +73,7 @@ Galaxy offers login through the `semsec` realm next to its own accounts. The cli
 
 The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The proposed `https://localhost:61357/auth/callback` is not a confirmed deployment value.
 
-Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address. `recryptor_pulsar_client_certificate` names the public leaf delivered to the recryptor. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is an offline reviewed candidate, not a deployment-approved release. Confirm its availability after merging the recryptor before deployment.
+Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address. `recryptor_pulsar_client_certificate` names the public leaf delivered to the recryptor. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is not a deployment-approved release. Confirm its availability before deployment.
 
 The compute client secret and compute key passphrase must not contain a newline, carriage return, or `${`. The playbook rejects these values because the service reads them from a dotenv file.
 

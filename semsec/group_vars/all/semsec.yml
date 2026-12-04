@@ -11,7 +11,7 @@ recryptor_user_client_id: recryptor-user
 recryptor_compute_client_id: recryptor-compute
 recryptor_keycloak_audience: "{{ recryptor_compute_client_id }}"
 recryptor_keycloak_issuer: https://auth.semsec.bsc.es/realms/semsec
-semsec_recryptor_revision: b1ad4834b5765ca4f52b9275b4096bb398953207
+semsec_recryptor_revision: 36270f16499a1df0cb049da6d989f232a053a114
 
 # Ubuntu ships no virtualenv command; use the venv module like infrastructure-playbook
 galaxy_virtualenv_command: /usr/bin/python3 -m venv
