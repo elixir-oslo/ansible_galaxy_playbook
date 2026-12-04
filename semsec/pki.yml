@@ -76,26 +76,147 @@
       loop_control:
         label: "{{ item.item }}"
 
+    - name: Recryptor Pulsar client private key
+      community.crypto.openssl_privatekey:
+        path: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        format: pkcs8
+        mode: "0600"
+      no_log: true
+      diff: false
+
+    - name: Recryptor Pulsar client signing request
+      community.crypto.openssl_csr_pipe:
+        privatekey_path: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        common_name: SemSec Pulsar recryptor client
+        use_common_name_for_san: false
+        basic_constraints: ["CA:FALSE"]
+        basic_constraints_critical: true
+        key_usage: [digitalSignature]
+        key_usage_critical: true
+        extended_key_usage: [clientAuth]
+        extended_key_usage_critical: true
+      register: __semsec_recryptor_pulsar_client_csr
+      changed_when: false
+      no_log: true
+      diff: false
+
+    - name: Recryptor Pulsar client certificate
+      community.crypto.x509_certificate:
+        path: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        csr_content: "{{ __semsec_recryptor_pulsar_client_csr.csr }}"
+        provider: ownca
+        ownca_path: "{{ semsec_pki_dir }}/ca.pem"
+        ownca_privatekey_path: "{{ semsec_pki_dir }}/ca-key.pem"
+        ownca_not_after: "+825d"
+        mode: "0644"
+      no_log: true
+      diff: false
+
 - name: Trust the internal CA and install the host certificates
   hosts: all
   become: true
   tasks:
+    - name: Gather recryptor service facts
+      ansible.builtin.service_facts:
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Check the recryptor executable
+      ansible.builtin.stat:
+        path: /srv/recryptor/bin/crypt4gh-recryptor-service
+      register: __semsec_recryptor_executable
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Check the recryptor revision record
+      ansible.builtin.stat:
+        path: /srv/recryptor/installed-revision
+      register: __semsec_recryptor_revision_file
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-server-tls]
+
+    - name: Read the recryptor revision record
+      ansible.builtin.slurp:
+        src: /srv/recryptor/installed-revision
+      register: __semsec_recryptor_revision
+      when:
+        - inventory_hostname in groups.recryptorservers
+        - __semsec_recryptor_revision_file.stat.exists | default(false)
+      tags: [recryptor-server-tls]
+
     - name: Add the CA to the system trust store
       ansible.builtin.copy:
         src: "{{ semsec_pki_dir }}/ca.pem"
         dest: /usr/local/share/ca-certificates/semsec-internal-ca.crt
         mode: "0644"
       register: __semsec_ca_store
+      when: "'recryptor-server-tls' not in ansible_run_tags or inventory_hostname in groups.recryptorservers"
+      tags: [recryptor-server-tls]
 
     - name: Update the system trust store
       ansible.builtin.command: update-ca-certificates
       when: __semsec_ca_store is changed
+      tags: [recryptor-server-tls]
 
     - name: Create the certificate directory
       ansible.builtin.file:
         path: /etc/ssl/semsec
         state: directory
         mode: "0755"
+      when: "'recryptor-server-tls' not in ansible_run_tags or inventory_hostname in groups.recryptorservers"
+      tags: [recryptor-server-tls]
+
+    - name: Create the Pulsar recryptor client credential directory
+      ansible.builtin.file:
+        path: /etc/ssl/semsec/recryptor-client
+        state: directory
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0750"
+      when: inventory_hostname in groups.pulsarservers
+      tags: [recryptor-client]
+
+    - name: Deliver the Pulsar recryptor client private key
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client-key.pem"
+        dest: /etc/ssl/semsec/recryptor-client/client-key.pem
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0640"
+      when: inventory_hostname in groups.pulsarservers
+      no_log: true
+      diff: false
+      tags: [recryptor-client]
+
+    - name: Deliver the Pulsar recryptor client certificate
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        dest: /etc/ssl/semsec/recryptor-client/client.pem
+        owner: root
+        group: "{{ pulsar_user.name }}"
+        mode: "0644"
+      when: inventory_hostname in groups.pulsarservers
+      tags: [recryptor-client]
+
+    - name: Create the recryptor client pin directory
+      ansible.builtin.file:
+        path: /etc/ssl/semsec
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-client]
+
+    - name: Deliver the Pulsar client public leaf to the recryptor
+      ansible.builtin.copy:
+        src: "{{ semsec_pki_dir }}/recryptor-pulsar-client.pem"
+        dest: "{{ recryptor_pulsar_client_certificate }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: inventory_hostname in groups.recryptorservers
+      tags: [recryptor-client]
 
     - name: Copy the CA and the host certificate
       ansible.builtin.copy:
@@ -163,6 +284,7 @@
         - {src: "{{ inventory_hostname }}-key.pem", dest: server-key.pem}
       when: inventory_hostname in groups.recryptorservers
       notify: Restart recryptor
+      tags: [recryptor-server-tls]
 
     - name: Keycloak certificate directory
       ansible.builtin.file:
@@ -212,4 +334,10 @@
       ansible.builtin.systemd_service:
         name: recryptor
         state: restarted
-      when: inventory_hostname in groups.recryptorservers
+      when:
+        - inventory_hostname in groups.recryptorservers
+        - (ansible_facts.services | default({})).get('recryptor.service', {}).get('state') == 'running'
+        - __semsec_recryptor_executable.stat.exists | default(false)
+        - >-
+          (__semsec_recryptor_revision.content | default('')) in
+          [semsec_recryptor_revision | b64encode, (semsec_recryptor_revision ~ '\n') | b64encode]
