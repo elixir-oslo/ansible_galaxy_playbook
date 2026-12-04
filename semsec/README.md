@@ -12,22 +12,15 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 ## Run
 
-The command below predates authenticated recryptor configuration. Do not use it for the new deployment until the operator handoff confirms the order and prerequisites. In particular, provision the server TLS files and the pinned Pulsar client certificate before starting the recryptor.
-
-The [recryptor authentication operator handoff](RECRYPTOR-AUTH-OPERATIONS.md) records the remaining prerequisites, BSC proposal, renewal and rollback, and deployment checks.
-
-For a fresh install or upgrade, prepare the `recryptor` user and directories with the `recryptor-prepare` tag on `recryptor.yml` before provisioning certificates. This phase does not install or start the service. If the existing executable is missing or its revision record differs from the selected revision, it stops and disables the existing service until the full recryptor play succeeds. An operator must confirm that an old unauthenticated listener is stopped before continuing.
-
-After the Pulsar credential boundary is resolved and deployment is separately authorized, run the normal `pki.yml` provisioning sequence to issue and deliver the certificates. It requires the Pulsar service group to exist. Only after the server files, public pin, private listener address, and authentication secrets are in place should the operator run `recryptor.yml` normally to install and start the authenticated service. The `ca`, `recryptor-server-tls`, and `recryptor-client` tags remain available for separately planned operations; limit a `recryptor-server-tls` run to the recryptor host.
-
-The PKI restart handler skips an absent or stopped recryptor service, a missing executable, or a service whose installed revision record does not match the selected revision. The record is not proof of the binary's identity; the operator must verify the installed revision and service state. Pulsar public-leaf delivery does not restart the service; coordinate its reload during the paused renewal procedure below. These steps and their effects are not yet verified on the deployment.
+The recryptor needs its certificates and the Pulsar client certificate before it starts. So the first command prepares the recryptor's user and folders, and stops an older recryptor version if one runs. The second command then issues the certificates with `pki.yml` before it installs and starts the recryptor. `pki.yml` needs the `pulsar` user on the Pulsar host, which `pulsar.yml` creates. Galaxy runs after the recryptor, because its jobs call the recryptor's Pulsar listener on port 61359. Renewal, rollback and the checks after a deploy are in [RECRYPTOR-AUTH-OPERATIONS.md](RECRYPTOR-AUTH-OPERATIONS.md).
 
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 
 ```
 cd semsec
 ../venv/bin/ansible-galaxy role install -r requirements.yml -p roles
-../venv/bin/ansible-playbook hosts.yml recryptor.yml s3.yml pki.yml keycloak.yml cvmfs.yml galaxy.yml pulsar.yml openbao.yml
+../venv/bin/ansible-playbook recryptor.yml --tags recryptor-prepare
+../venv/bin/ansible-playbook hosts.yml s3.yml pki.yml keycloak.yml recryptor.yml cvmfs.yml galaxy.yml pulsar.yml openbao.yml
 ```
 
 Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `recryptor_compute_client_secret`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
