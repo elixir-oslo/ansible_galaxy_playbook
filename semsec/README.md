@@ -90,13 +90,15 @@ Apptainer doesn't cut the container off from the network, so a tool running on d
 
 OpenBao 2.7.2 runs on semsec-recryptor (`openbao.yml`), as the key store of the recryptor compute service. It listens on port 8443 with the host certificate from the internal CA and keeps its data in `/opt/openbao/data`. The compute service keeps its claims, compute key pairs and Keycloak client secret in the KV store `recryptor/`, below the prefix `semsec`. The `recryptor` policy is the service policy from the recryptor README: it cannot delete or list records.
 
-The compute service does not log in to OpenBao itself. It reads a token from `/run/openbao-agent/token` for each request. An OpenBao Agent (`openbao-agent.service`, user `openbao-agent`) logs in with AppRole, writes that token and renews it. The recryptor user can read the token through the `openbao-agent` group. The AppRole role ID is in `/etc/openbao-agent/role-id`. The secret ID does not expire, and it and the tokens work only from the recryptor VM.
+The compute service does not log in to OpenBao itself. It reads a token from `/run/openbao-agent/token` for each request. An OpenBao Agent (`openbao-agent.service`, user `openbao-agent`) logs in with AppRole, writes that token and renews it. The recryptor user can read the token through the `openbao-agent` group. Only the agent can read its configuration and the AppRole role ID in `/etc/openbao-agent/`. The secret ID does not expire, and it and the tokens work only from the recryptor VM. The tokens have the `recryptor` policy and OpenBao's `default` policy. The agent needs `default` to renew its token; it gives no access to the KV store.
 
-Root owns the two secrets on the VM. The AppRole secret ID and the compute key passphrase are systemd credentials in `/etc/credstore.encrypted/`, encrypted with the host key. systemd gives each one only to its own unit, in `/run/credentials/<unit>/`, while the unit runs. To replace the secret ID, remove `/etc/credstore.encrypted/openbao-agent.secret-id`, rerun `openbao.yml`, and destroy the old secret ID in OpenBao. The passphrase credential is written only once, because the compute passphrase cannot change (see the recryptor README).
+Root owns the two secrets on the VM. The AppRole secret ID and the compute key passphrase are systemd credentials in `/etc/credstore.encrypted/`, encrypted with the host key. systemd gives each one only to its own unit, in `/run/credentials/<unit>/`, while the unit runs. The passphrase credential is written only once, because the compute passphrase cannot change (see the recryptor README). If `recryptor_private_key_passphrase` differs from it, `recryptor.yml` stops. Replacing the secret ID and the behaviour while OpenBao is sealed are in [RECRYPTOR-AUTH-OPERATIONS.md](RECRYPTOR-AUTH-OPERATIONS.md#openbao-operations).
 
-The first run initialises OpenBao with 3 unseal keys, of which 2 are needed. The keys and the root token are saved only on the control node, in `openbao-init.json` in `semsec_pki_dir`. OpenBao is sealed again after every restart or reboot; rerun `openbao.yml` to unseal it. While OpenBao is sealed, the agent cannot log in, and the compute service does not start or answers `503`. The agent logs in again after the unseal.
+The first run initialises OpenBao with 3 unseal keys, of which 2 are needed. The keys and the root token are saved only on the control node, in `openbao-init.json` in `semsec_pki_dir`. OpenBao is sealed again after every restart or reboot; rerun `openbao.yml` to unseal it.
 
-If the Keycloak compute client secret changes, `openbao.yml` updates it in OpenBao. Restart the recryptor afterwards, because it reads the secret only at startup.
+If the Keycloak compute client secret changes, `openbao.yml` updates it in OpenBao and restarts a running recryptor, because the recryptor reads the secret only at startup.
+
+The playbooks do not turn on an OpenBao audit device or set `max_versions` on the KV store. The recryptor README recommends both after review.
 
 ## Reference data
 
@@ -136,9 +138,9 @@ With an API key in `KEY` and `G=https://galaxy.semsec.bsc.es`:
 
 ### Test user service on semsec-recryptor
 
-For the protected test, a user service runs on semsec-recryptor, next to the compute service. In a real setup it runs on each user's own machine. It runs as `recryptor` in `/srv/recryptor/usertest`, listens on `localhost:61357` only, and uses a throwaway key without a passphrase. The service accepts such a key and shows a warning. It is not a systemd unit, so it does not come back after a reboot. Since the recryptor uses Keycloak sign-in, the user service also needs a browser sign-in (see the Tests section above).
+For the protected test, a user service runs on semsec-recryptor, next to the compute service. In a real setup it runs on each user's own machine. It runs as `recryptor` in `/srv/recryptor/usertest`, listens on `localhost:61357` only, and uses a throwaway key without a passphrase. The service accepts such a key and shows a warning. It is not a systemd unit, so it does not come back after a reboot. The current user service needs a browser sign-in with Keycloak, so the protected test scripts cannot use it without the headless-browser follow-up.
 
-Start it. Remove an old `.env` in `/srv/recryptor/usertest` first: the current version refuses its names.
+Start it. Before the first start with the current version, remove the old `.env` in `/srv/recryptor/usertest` and the old `c4gh_recryptor_user/c4gh_config.yml`: the current version refuses their earlier names, and it writes a new settings file. Keep `c4gh_recryptor_user/user_keys/`.
 
 ```
 sudo -u recryptor bash -c 'cd /srv/recryptor/usertest \

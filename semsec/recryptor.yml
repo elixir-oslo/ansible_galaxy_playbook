@@ -206,12 +206,13 @@
 
     # Every compute setting of the pinned revision, so the service never adds settings to the
     # file. The service reads no secret from it: the Keycloak client secret is in OpenBao.
+    # The service sets mode 0600 at each start; another mode here would restart it each run
     - name: Write service config
       ansible.builtin.copy:
         dest: "{{ recryptor_workdir }}/c4gh_config.yml"
         owner: "{{ recryptor_user }}"
         group: "{{ recryptor_user }}"
-        mode: "0640"
+        mode: "0600"
         content: |
           host: 0.0.0.0
           port: {{ recryptor_port }}
@@ -272,6 +273,24 @@
       when: not recryptor_passphrase_file.stat.exists
       notify: Restart recryptor
 
+    - name: Read the stored passphrase
+      ansible.builtin.command:
+        cmd: systemd-creds decrypt --name=passphrase {{ recryptor_passphrase_credential }} -
+      register: recryptor_stored_passphrase
+      changed_when: false
+      check_mode: false
+      no_log: true
+      when: recryptor_passphrase_file.stat.exists
+
+    - name: Require the stored passphrase to be the configured one
+      ansible.builtin.assert:
+        that: recryptor_stored_passphrase.stdout == recryptor_private_key_passphrase
+        fail_msg: >-
+          recryptor_private_key_passphrase differs from the stored passphrase. The compute
+          passphrase cannot change; see the recryptor README.
+        quiet: true
+      when: recryptor_passphrase_file.stat.exists
+
     # The OpenBao Agent (openbao.yml) writes the token file for this group
     - name: Let the service read the OpenBao token
       ansible.builtin.user:
@@ -293,6 +312,15 @@
         enabled: true
         state: started
         daemon_reload: true
+
+    - name: Apply restarts before the start check
+      ansible.builtin.meta: flush_handlers
+
+    # systemd reports a start before the service checks OpenBao; it retries every 5 seconds
+    - name: Wait for the public listener
+      ansible.builtin.wait_for:
+        port: "{{ recryptor_port }}"
+        timeout: 120
 
   handlers:
     - name: Restart recryptor

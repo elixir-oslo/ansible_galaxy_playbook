@@ -17,9 +17,16 @@ The configured revision keeps compute keys and claims in OpenBao, not in local f
 - All compute key IDs issued before the cutover become invalid (`404 Unknown crypt4gh_compute_keypair_id`). Datasets that were authorized with such an ID need a new authorization.
 - The first claim for each user key is made again. A claim from before the cutover does not carry over.
 - The playbook does not touch the old state in `/srv/recryptor/c4gh_recryptor_compute/compute_keys`. After the cutover, dispose of it and of its backups as private-key material. Do not start an earlier revision on it again: it does not have the claims and keys issued after the cutover.
+- The prefix `semsec` in the KV store `recryptor/` must be empty before the first start. The earlier policy let any holder write anywhere in the store. Check with the root token that `LIST recryptor/metadata/semsec` returns no keys (`404`).
 - The first start in the new namespace writes the passphrase check record. Follow the recryptor README for backup, restore and loss of OpenBao records.
 
-The existing PKI and service changes have not been verified on the deployed hosts. The operator must verify the installed revision and service state, certificate delivery, owner and mode, upgrade behavior, and a second apply. A revision record is not proof of the installed binary. Confirm that unchanged inputs do not cause unnecessary restarts and that compute-key state is preserved.
+## OpenBao operations
+
+- **Sealed OpenBao.** OpenBao is sealed after each restart or reboot. While it is sealed, the agent cannot log in, and the compute service does not start or answers `503`. After `openbao.yml` unseals it, the agent tries again within 30 seconds, and the compute service starts again within a few seconds after the token is there.
+- **Replace the secret ID.** Remove `/etc/credstore.encrypted/openbao-agent.secret-id` and rerun `openbao.yml`. The playbook makes a new secret ID and destroys all other secret IDs of the role.
+- **OpenBao initialised again.** The old secret ID is then unknown to OpenBao, and the agent cannot log in. Remove the secret ID credential as above before you rerun `openbao.yml`. A new OpenBao has none of the earlier records, as in the cutover above.
+
+The existing PKI and service changes have not been verified on the deployed hosts. The operator must verify the installed revision and service state, certificate delivery, owner and mode, upgrade behavior, and a second apply. A revision record is not proof of the installed binary. Confirm that unchanged inputs do not cause unnecessary restarts and that the OpenBao records are preserved.
 
 ## BSC nginx proposal
 

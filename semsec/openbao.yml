@@ -206,6 +206,7 @@
 
     # The recryptor reads the secret only at startup: restart it after a change
     - name: Keycloak client secret for the recryptor
+      register: __bao_keycloak_write
       ansible.builtin.uri:
         url: "{{ openbao_addr }}/v1/{{ __kv }}/data/{{ __prefix }}/keycloak"
         method: POST
@@ -220,6 +221,19 @@
       when: >-
         __bao_keycloak.status == 404 or
         __bao_keycloak.json.data.data.client_secret | default('') != recryptor_compute_client_secret
+
+    - name: Gather services
+      ansible.builtin.service_facts:
+      when: __bao_keycloak_write is changed
+
+    # The recryptor reads the secret only at startup
+    - name: Restart a running recryptor for the new Keycloak client secret
+      ansible.builtin.systemd_service:
+        name: recryptor
+        state: restarted
+      when: >-
+        __bao_keycloak_write is changed and
+        (ansible_facts.services | default({})).get('recryptor.service', {}).get('state') == 'running'
 
     - name: List the auth methods
       ansible.builtin.uri:
@@ -277,21 +291,23 @@
         create_home: false
         shell: /usr/sbin/nologin
 
+    # Only the agent reads its configuration; members of its group read only the token
     - name: OpenBao Agent configuration directory
       ansible.builtin.file:
         path: /etc/openbao-agent
         state: directory
-        owner: root
+        owner: openbao-agent
         group: openbao-agent
-        mode: "0750"
+        mode: "0500"
 
     - name: Role ID for the OpenBao Agent
       ansible.builtin.copy:
         content: "{{ __bao_role_id.json.data.role_id }}\n"
         dest: /etc/openbao-agent/role-id
-        owner: root
+        owner: openbao-agent
         group: openbao-agent
-        mode: "0640"
+        mode: "0400"
+      diff: false
       notify: Restart openbao-agent
 
     - name: Directory for encrypted systemd credentials
@@ -307,7 +323,8 @@
         path: "{{ __agent_credential }}"
       register: __agent_credential_file
 
-    # A new secret ID only when the credential is missing: remove the file to replace it
+    # A new secret ID only when the credential is missing: remove the file to replace it.
+    # Remove it also after OpenBao is initialised again, since the old secret ID is then unknown.
     - name: New secret ID
       ansible.builtin.uri:
         url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor/secret-id"
@@ -327,12 +344,37 @@
       when: not __agent_credential_file.stat.exists
       notify: Restart openbao-agent
 
+    - name: List the secret IDs of the role
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor/secret-id"
+        method: LIST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+      register: __bao_secret_ids
+      no_log: true
+      when: not __agent_credential_file.stat.exists
+
+    # Only the new secret ID can log in; an earlier one does not expire by itself
+    - name: Destroy the earlier secret IDs
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor/secret-id-accessor/destroy"
+        method: POST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+        body_format: json
+        body:
+          secret_id_accessor: "{{ item }}"
+        status_code: [200, 204]
+      loop: "{{ __bao_secret_ids.json.data['keys'] | difference([__bao_secret_id.json.data.secret_id_accessor]) }}"
+      no_log: true
+      when: not __agent_credential_file.stat.exists
+
     - name: OpenBao Agent configuration
       ansible.builtin.copy:
         dest: /etc/openbao-agent/agent.hcl
-        owner: root
+        owner: openbao-agent
         group: openbao-agent
-        mode: "0640"
+        mode: "0400"
         content: |
           vault {
             address = "{{ recryptor_openbao_address }}"
@@ -340,7 +382,10 @@
           }
 
           auto_auth {
+            # Retry soon after OpenBao is unsealed
             method "approle" {
+              min_backoff = "5s"
+              max_backoff = "30s"
               config = {
                 role_id_file_path                   = "/etc/openbao-agent/role-id"
                 secret_id_file_path                 = "/run/credentials/openbao-agent.service/secret-id"

@@ -189,3 +189,4 @@ crypt4gh decrypt --sk c4gh_recryptor_user/user_keys/user_key.priv < ~/Downloads/
 - An error about authentication or sign-in: the user service has no valid sign-in. Restart it and sign in again (step 2).
 - The service still calls the old compute address after you changed it: the first start wrote the settings to `c4gh_recryptor_user/c4gh_config.yml`. Set `host` and `port` in its `compute` section as well.
 - The service stops at the start and names a variable that starts with `C4GH_RECRYPTOR_` but not with `C4GH_RECRYPTOR_USER_`: it is a name from an earlier version. Remove it from your environment.
+- The service stops at the start and names settings in `c4gh_recryptor_user/c4gh_config.yml` that it does not know: the file is from an earlier version. Remove the file and start again; the service writes a new one. Keep `c4gh_recryptor_user/user_keys/`.
