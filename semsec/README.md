@@ -12,7 +12,7 @@ The public proxy (galaxy.semsec.bsc.es) runs on the BSC login node and is not ma
 
 ## Run
 
-The recryptor needs its certificates and the Pulsar client certificate before it starts. So the first command prepares the recryptor's user and folders, and stops an older recryptor version if one runs. The second command then issues the certificates with `pki.yml` before it installs and starts the recryptor. `pki.yml` needs the `pulsar` user on the Pulsar host, which `pulsar.yml` creates. Galaxy runs after the recryptor, because its jobs call the recryptor's Pulsar listener on port 61359. Renewal, rollback and the checks after a deploy are in [RECRYPTOR-AUTH-OPERATIONS.md](RECRYPTOR-AUTH-OPERATIONS.md).
+The recryptor needs its certificates, the Pulsar client certificate and OpenBao before it starts. So the first command prepares the recryptor's user and folders, and stops an older recryptor version if one runs. The second command then issues the certificates with `pki.yml`, and sets up OpenBao and its agent with `openbao.yml`, before it installs and starts the recryptor. `pki.yml` needs the `pulsar` user on the Pulsar host, which `pulsar.yml` creates. Galaxy runs after the recryptor, because its jobs call the recryptor's Pulsar listener on port 61359. Renewal, rollback and the checks after a deploy are in [RECRYPTOR-AUTH-OPERATIONS.md](RECRYPTOR-AUTH-OPERATIONS.md).
 
 On the login node the venv is in the repo root (uv works without `python3-venv`): `uv venv --seed venv && VIRTUAL_ENV=$PWD/venv uv pip install ansible==10.7.0`.
 
@@ -20,7 +20,7 @@ On the login node the venv is in the repo root (uv works without `python3-venv`)
 cd semsec
 ../venv/bin/ansible-galaxy role install -r requirements.yml -p roles
 ../venv/bin/ansible-playbook recryptor.yml --tags recryptor-prepare
-../venv/bin/ansible-playbook hosts.yml s3.yml pki.yml keycloak.yml recryptor.yml cvmfs.yml galaxy.yml pulsar.yml openbao.yml
+../venv/bin/ansible-playbook hosts.yml s3.yml pki.yml keycloak.yml openbao.yml recryptor.yml cvmfs.yml galaxy.yml pulsar.yml
 ```
 
 Secrets go in `group_vars/all/secrets.yml` (not in git): `galaxy_database_password`, `galaxy_id_secret`, `pulsar_private_token`, `recryptor_private_key_passphrase`, `recryptor_compute_client_secret`, `rustfs_root_access_key`, `rustfs_root_secret_key`, `rustfs_demo_access_key`, `rustfs_demo_secret_key`, `galaxy_vault_encryption_key`, `galaxy_keycloak_client_secret`, `keycloak_postgres_user`, `keycloak_postgres_password`, `keycloak_db_user`, `keycloak_db_password`, `keycloak_admin_user`, `keycloak_admin_password`.
@@ -64,11 +64,11 @@ Keycloak only reads the bootstrap admin login on its very first start. `keycloak
 
 Galaxy offers login through the `semsec` realm next to its own accounts. The client is `galaxy`, with redirect URI `https://galaxy.semsec.bsc.es/authnz/keycloak/callback` and PKCE (S256). Its secret is `galaxy_keycloak_client_secret` in the secrets.
 
-The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The proposed `https://localhost:61357/auth/callback` is not a confirmed deployment value.
+The recryptor compute client uses a separate `recryptor_compute_client_secret` in the same out-of-Git secrets file. `openbao.yml` writes it to OpenBao, where the compute service reads it at startup. The compute service checks tokens with Keycloak over the internal network, at `semsec-keycloak:8443`, and trusts only the internal CA for it. Users sign in through `https://auth.semsec.bsc.es`. Before registration, confirm the exact callback with the recryptor owner and supply it as `recryptor_redirect_uri`. The proposed `https://localhost:61357/auth/callback` is not a confirmed deployment value.
 
 Before starting the authenticated recryptor, supply `recryptor_pulsar_host` as the confirmed private bind address. `recryptor_pulsar_client_certificate` names the public leaf delivered to the recryptor. The private port `61359`, certificate delivery, and access boundaries remain to be verified. The selected recryptor revision is not a deployment-approved release. Confirm its availability before deployment.
 
-The compute client secret and compute key passphrase must not contain a newline, carriage return, or `${`. The playbook rejects these values because the service reads them from a dotenv file.
+The compute key passphrase must not contain a newline or a carriage return. The playbook rejects such a value. The passphrase is a systemd credential (see [OpenBao](#openbao)), and the service removes one final line break from it.
 
 ## Storage
 
@@ -88,9 +88,15 @@ Apptainer doesn't cut the container off from the network, so a tool running on d
 
 ## OpenBao
 
-OpenBao 2.7.2 runs on semsec-recryptor (`openbao.yml`), as the planned key store for the recryptor service. It listens on port 8443 with the host certificate from the internal CA and keeps its data in `/opt/openbao/data`. A KV store at `recryptor/` and a `recryptor` policy, which can only read and write in that store, are ready for the recryptor. How the recryptor logs in to OpenBao is still open.
+OpenBao 2.7.2 runs on semsec-recryptor (`openbao.yml`), as the key store of the recryptor compute service. It listens on port 8443 with the host certificate from the internal CA and keeps its data in `/opt/openbao/data`. The compute service keeps its claims, compute key pairs and Keycloak client secret in the KV store `recryptor/`, below the prefix `semsec`. The `recryptor` policy is the service policy from the recryptor README: it cannot delete or list records.
 
-The first run initialises OpenBao with 3 unseal keys, of which 2 are needed. The keys and the root token are saved only on the control node, in `openbao-init.json` in `semsec_pki_dir`. OpenBao is sealed again after every restart or reboot; rerun `openbao.yml` to unseal it.
+The compute service does not log in to OpenBao itself. It reads a token from `/run/openbao-agent/token` for each request. An OpenBao Agent (`openbao-agent.service`, user `openbao-agent`) logs in with AppRole, writes that token and renews it. The recryptor user can read the token through the `openbao-agent` group. The AppRole role ID is in `/etc/openbao-agent/role-id`. The secret ID does not expire, and it and the tokens work only from the recryptor VM.
+
+Root owns the two secrets on the VM. The AppRole secret ID and the compute key passphrase are systemd credentials in `/etc/credstore.encrypted/`, encrypted with the host key. systemd gives each one only to its own unit, in `/run/credentials/<unit>/`, while the unit runs. To replace the secret ID, remove `/etc/credstore.encrypted/openbao-agent.secret-id`, rerun `openbao.yml`, and destroy the old secret ID in OpenBao. The passphrase credential is written only once, because the compute passphrase cannot change (see the recryptor README).
+
+The first run initialises OpenBao with 3 unseal keys, of which 2 are needed. The keys and the root token are saved only on the control node, in `openbao-init.json` in `semsec_pki_dir`. OpenBao is sealed again after every restart or reboot; rerun `openbao.yml` to unseal it. While OpenBao is sealed, the agent cannot log in, and the compute service does not start or answers `503`. The agent logs in again after the unseal.
+
+If the Keycloak compute client secret changes, `openbao.yml` updates it in OpenBao. Restart the recryptor afterwards, because it reads the secret only at startup.
 
 ## Reference data
 
@@ -130,15 +136,17 @@ With an API key in `KEY` and `G=https://galaxy.semsec.bsc.es`:
 
 ### Test user service on semsec-recryptor
 
-For the protected test, a user service runs on semsec-recryptor, next to the compute service. In a real setup it runs on each user's own machine. It runs as `recryptor` in `/srv/recryptor/usertest`, listens on `localhost:61357` only, and uses a throwaway key without a passphrase. It is not a systemd unit, so it does not come back after a reboot.
+For the protected test, a user service runs on semsec-recryptor, next to the compute service. In a real setup it runs on each user's own machine. It runs as `recryptor` in `/srv/recryptor/usertest`, listens on `localhost:61357` only, and uses a throwaway key without a passphrase. The service accepts such a key and shows a warning. It is not a systemd unit, so it does not come back after a reboot. Since the recryptor uses Keycloak sign-in, the user service also needs a browser sign-in (see the Tests section above).
 
-Start it:
+Start it. Remove an old `.env` in `/srv/recryptor/usertest` first: the current version refuses its names.
 
 ```
 sudo -u recryptor bash -c 'cd /srv/recryptor/usertest \
-  && echo C4GH_RECRYPTOR_PRIVATE_KEY_PASSPHRASE= > .env && chmod 600 .env \
   && export HOME=/srv/recryptor CAROOT=/srv/recryptor/mkcert \
      PATH=/srv/recryptor/bin:/srv/recryptor/uv-tools/crypt4gh-recryptor-service/bin:/usr/local/bin:/usr/bin:/bin \
+     C4GH_RECRYPTOR_USER_COMPUTE_HOST=semsec-recryptor \
+     C4GH_RECRYPTOR_USER_KEYCLOAK_ISSUER=https://auth.semsec.bsc.es/realms/semsec \
+     C4GH_RECRYPTOR_USER_KEYCLOAK_CLIENT_ID=recryptor-user \
   && nohup crypt4gh-recryptor-service user > usertest.log 2>&1 < /dev/null &'
 curl -sS https://localhost:61357/info
 ```
@@ -146,11 +154,11 @@ curl -sS https://localhost:61357/info
 Stop it:
 
 ```
-sudo pkill -u recryptor -f "uvicorn --host localhost --port 61357"
+sudo pkill -u recryptor -f "crypt4gh-recryptor-service user"
 ```
 
-Its settings are in `/srv/recryptor/usertest/c4gh_recryptor_user/c4gh_config.yml`. `compute_host` must be `semsec-recryptor`, the name on the compute service's certificate, not `localhost`. The service starts `uvicorn` through a shell, which is why the stop command matches the `uvicorn` process.
+Its settings are in `/srv/recryptor/usertest/c4gh_recryptor_user/c4gh_config.yml`. The compute host must be `semsec-recryptor`, the name on the compute service's certificate, not `localhost`.
 
-The user key pair is in `/srv/recryptor/usertest/c4gh_recryptor_user/user_keys/`. Remove the directory to start again with a new key.
+The user key pair is in `/srv/recryptor/usertest/c4gh_recryptor_user/user_keys/`. Without a terminal, the service cannot make a new pair. To start again with a new throwaway key, make it first, as `recryptor` in `/srv/recryptor/usertest`: `crypt4gh-keygen --nocrypt --sk c4gh_recryptor_user/user_keys/user_key.priv --pk c4gh_recryptor_user/user_keys/user_key.pub`.
 
 Results and open problems: [UPSTREAM.md](UPSTREAM.md).

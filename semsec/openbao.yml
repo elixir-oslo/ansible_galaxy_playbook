@@ -13,7 +13,22 @@
     openbao_init_file: "{{ semsec_pki_dir }}/openbao-init.json"
     openbao_key_shares: 3
     openbao_key_threshold: 2
+    __kv: "{{ recryptor_openbao_mount }}"
+    __prefix: "{{ recryptor_openbao_prefix }}"
+    # Logins and tokens only from this VM; its own name can resolve to a loopback address
+    __recryptor_cidrs:
+      - "{{ hostvars[groups.recryptorservers[0]].ansible_host }}/32"
+      - 127.0.0.0/8
+    __agent_credential: /etc/credstore.encrypted/openbao-agent.secret-id
   tasks:
+    - name: Require the Keycloak compute client secret
+      ansible.builtin.assert:
+        that:
+          - recryptor_compute_client_secret is defined
+          - recryptor_compute_client_secret | length > 0
+        quiet: true
+      no_log: true
+
     - name: Download the OpenBao package
       ansible.builtin.get_url:
         url: "https://github.com/openbao/openbao/releases/download/v{{ openbao_version }}/openbao_{{ openbao_version }}_linux_amd64.deb"
@@ -138,7 +153,7 @@
 
     - name: KV store for the recryptor
       ansible.builtin.uri:
-        url: "{{ openbao_addr }}/v1/sys/mounts/recryptor"
+        url: "{{ openbao_addr }}/v1/sys/mounts/{{ __kv }}"
         method: POST
         headers:
           X-Vault-Token: "{{ __bao_secrets.root_token }}"
@@ -149,8 +164,9 @@
             version: "2"
         status_code: [200, 204]
       no_log: true
-      when: "'recryptor/' not in __bao_mounts.json.data"
+      when: "(__kv ~ '/') not in __bao_mounts.json.data"
 
+    # The service policy from the recryptor README: no delete, list or metadata changes
     - name: Policy for the recryptor
       ansible.builtin.uri:
         url: "{{ openbao_addr }}/v1/sys/policies/acl/recryptor"
@@ -160,21 +176,212 @@
         body_format: json
         body:
           policy: |
-            path "recryptor/data/*" {
-              capabilities = ["create", "read", "update", "delete", "list"]
+            path "{{ __kv }}/data/{{ __prefix }}/claims/*" {
+              capabilities = ["create", "read", "update"]
             }
-            path "recryptor/metadata/*" {
-              capabilities = ["read", "list", "delete"]
+            path "{{ __kv }}/metadata/{{ __prefix }}/claims/*" {
+              capabilities = ["read"]
+            }
+            path "{{ __kv }}/data/{{ __prefix }}/keycloak" {
+              capabilities = ["read"]
+            }
+            path "{{ __kv }}/data/{{ __prefix }}/passphrase-check" {
+              capabilities = ["create", "read"]
+            }
+            path "{{ __kv }}/metadata/{{ __prefix }}/passphrase-check" {
+              capabilities = ["read"]
             }
         status_code: [200, 204]
       no_log: true
       changed_when: false
+
+    - name: Read the Keycloak client secret record
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/{{ __kv }}/data/{{ __prefix }}/keycloak"
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+        status_code: [200, 404]
+      register: __bao_keycloak
+      no_log: true
+
+    # The recryptor reads the secret only at startup: restart it after a change
+    - name: Keycloak client secret for the recryptor
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/{{ __kv }}/data/{{ __prefix }}/keycloak"
+        method: POST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+        body_format: json
+        body:
+          data:
+            client_secret: "{{ recryptor_compute_client_secret }}"
+      no_log: true
+      changed_when: true
+      when: >-
+        __bao_keycloak.status == 404 or
+        __bao_keycloak.json.data.data.client_secret | default('') != recryptor_compute_client_secret
+
+    - name: List the auth methods
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/sys/auth"
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+      register: __bao_auth
+      no_log: true
+
+    - name: AppRole login for the OpenBao Agent
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/sys/auth/approle"
+        method: POST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+        body_format: json
+        body:
+          type: approle
+        status_code: [200, 204]
+      no_log: true
+      when: "'approle/' not in __bao_auth.json.data"
+
+    # The secret ID does not expire; it and the tokens work only from this VM
+    - name: AppRole role for the recryptor
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor"
+        method: POST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+        body_format: json
+        body:
+          token_policies: [recryptor]
+          token_ttl: 1h
+          token_max_ttl: 4h
+          token_bound_cidrs: "{{ __recryptor_cidrs }}"
+          secret_id_ttl: 0
+          secret_id_num_uses: 0
+          secret_id_bound_cidrs: "{{ __recryptor_cidrs }}"
+        status_code: [200, 204]
+      no_log: true
+      changed_when: false
+
+    - name: Read the role ID
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor/role-id"
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+      register: __bao_role_id
+      no_log: true
+
+    - name: OpenBao Agent user
+      ansible.builtin.user:
+        name: openbao-agent
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: OpenBao Agent configuration directory
+      ansible.builtin.file:
+        path: /etc/openbao-agent
+        state: directory
+        owner: root
+        group: openbao-agent
+        mode: "0750"
+
+    - name: Role ID for the OpenBao Agent
+      ansible.builtin.copy:
+        content: "{{ __bao_role_id.json.data.role_id }}\n"
+        dest: /etc/openbao-agent/role-id
+        owner: root
+        group: openbao-agent
+        mode: "0640"
+      notify: Restart openbao-agent
+
+    - name: Directory for encrypted systemd credentials
+      ansible.builtin.file:
+        path: /etc/credstore.encrypted
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Check the secret ID credential
+      ansible.builtin.stat:
+        path: "{{ __agent_credential }}"
+      register: __agent_credential_file
+
+    # A new secret ID only when the credential is missing: remove the file to replace it
+    - name: New secret ID
+      ansible.builtin.uri:
+        url: "{{ openbao_addr }}/v1/auth/approle/role/recryptor/secret-id"
+        method: POST
+        headers:
+          X-Vault-Token: "{{ __bao_secrets.root_token }}"
+      register: __bao_secret_id
+      no_log: true
+      when: not __agent_credential_file.stat.exists
+
+    - name: Store the secret ID as a credential encrypted with the host key
+      ansible.builtin.command:
+        cmd: systemd-creds encrypt --with-key=host --name=secret-id - {{ __agent_credential }}
+        stdin: "{{ __bao_secret_id.json.data.secret_id }}"
+        stdin_add_newline: false
+      no_log: true
+      when: not __agent_credential_file.stat.exists
+      notify: Restart openbao-agent
+
+    - name: OpenBao Agent configuration
+      ansible.builtin.copy:
+        dest: /etc/openbao-agent/agent.hcl
+        owner: root
+        group: openbao-agent
+        mode: "0640"
+        content: |
+          vault {
+            address = "{{ recryptor_openbao_address }}"
+            ca_cert = "/etc/ssl/semsec/internal-ca.pem"
+          }
+
+          auto_auth {
+            method "approle" {
+              config = {
+                role_id_file_path                   = "/etc/openbao-agent/role-id"
+                secret_id_file_path                 = "/run/credentials/openbao-agent.service/secret-id"
+                remove_secret_id_file_after_reading = false
+              }
+            }
+
+            sink "file" {
+              config = {
+                path = "{{ recryptor_openbao_token_path }}"
+                mode = 0640
+              }
+            }
+          }
+      notify: Restart openbao-agent
+
+    - name: OpenBao Agent unit
+      ansible.builtin.template:
+        src: openbao-agent.service.j2
+        dest: /etc/systemd/system/openbao-agent.service
+        mode: "0644"
+      notify: Restart openbao-agent
+
+    - name: Start the OpenBao Agent at boot
+      ansible.builtin.systemd_service:
+        name: openbao-agent
+        enabled: true
+        state: started
+        daemon_reload: true
 
   handlers:
     - name: Restart openbao
       ansible.builtin.systemd_service:
         name: openbao
         state: restarted
+
+    - name: Restart openbao-agent
+      ansible.builtin.systemd_service:
+        name: openbao-agent
+        state: restarted
+        daemon_reload: true
 
     # OpenBao reloads its certificate on SIGHUP and stays unsealed
     - name: Reload openbao

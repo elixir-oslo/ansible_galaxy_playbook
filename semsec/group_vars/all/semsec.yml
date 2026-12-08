@@ -15,7 +15,16 @@ recryptor_redirect_uri: https://localhost:61357/auth/callback
 recryptor_compute_client_id: recryptor-compute
 recryptor_keycloak_audience: "{{ recryptor_compute_client_id }}"
 recryptor_keycloak_issuer: https://auth.semsec.bsc.es/realms/semsec
-semsec_recryptor_revision: 36270f16499a1df0cb049da6d989f232a053a114
+# Compute checks tokens over the internal network; Keycloak still issues tokens for the public name
+recryptor_keycloak_introspection_url: https://semsec-keycloak:8443/realms/semsec/protocol/openid-connect/token/introspect
+semsec_recryptor_revision: 114fbce8b9dcc2acb1dbbde481975235e266755d
+
+# OpenBao on the recryptor VM keeps the compute keys, claims and the Keycloak client secret
+recryptor_openbao_address: https://semsec-recryptor:8443
+recryptor_openbao_mount: recryptor
+recryptor_openbao_prefix: semsec
+# The OpenBao Agent writes the recryptor's token here; the openbao-agent group can read it
+recryptor_openbao_token_path: /run/openbao-agent/token
 
 # Ubuntu ships no virtualenv command; use the venv module like infrastructure-playbook
 galaxy_virtualenv_command: /usr/bin/python3 -m venv

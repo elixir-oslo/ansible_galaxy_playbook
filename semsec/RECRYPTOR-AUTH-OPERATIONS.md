@@ -4,11 +4,20 @@ This is a proposal for the SemSec operators and BSC. It is not evidence of deplo
 
 ## Prerequisites and ordering
 
-1. The recryptor owner must confirm that the configured full revision is reviewed, available for installation, and suitable for the authenticated deployment. The currently configured `36270f16499a1df0cb049da6d989f232a053a114` is not a deployment-approved release. Do not fall back to `25ed776` or an unauthenticated listener.
+1. The recryptor owner must confirm that the configured full revision is reviewed, available for installation, and suitable for the authenticated deployment. The currently configured `114fbce8b9dcc2acb1dbbde481975235e266755d` is not a deployment-approved release. Do not fall back to `25ed776` or an unauthenticated listener.
 2. The Keycloak and recryptor owners must confirm the exact public-client callback, browser trust, issuer, audience, and introspection settings. `https://localhost:61357/auth/callback` is proposed, not confirmed. Provision the compute-client secret separately from the Galaxy and administrator credentials using the existing protected secrets mechanism.
 3. The compute deployer must identify the trusted and tool identities, key path and permissions, complete mounts including Apptainer system binds, network reachability, and controls on trusted invocation. Tools must not read the client private key or use trusted code as an unrestricted recryption proxy. The pinned Galaxy revision puts compute headers in job `configs`; it does not include the later mitigation discussed in [galaxy#23986](https://github.com/galaxyproject/galaxy/pull/23986#issuecomment-7187869472). File modes alone do not establish isolation. If this boundary cannot be met, stop and discuss a non-bypassable alternative before changing the design.
 4. BSC and the compute owner must confirm the private bind address and the Pulsar-to-recryptor TCP `61359` path. The user coordinates that path with BSC; do not infer that it is open from the inventory or a loopback check.
 5. Follow the preparation and certificate order in the [SemSec README](README.md#run). Stop the old unauthenticated service before proceeding. Prepare the account and directories, provision the server TLS files, and deliver the Pulsar client pair and matching public pin before activating the authenticated service. The normal PKI run includes this delivery; ensure the Pulsar service group exists before that run. Keep both Galaxy and Pulsar checkouts at `0560207d89747c3cdf56fa24e8be58ef27cb0940`.
+
+## Cutover to OpenBao
+
+The configured revision keeps compute keys and claims in OpenBao, not in local files. It does not migrate the local state.
+
+- All compute key IDs issued before the cutover become invalid (`404 Unknown crypt4gh_compute_keypair_id`). Datasets that were authorized with such an ID need a new authorization.
+- The first claim for each user key is made again. A claim from before the cutover does not carry over.
+- The playbook does not touch the old state in `/srv/recryptor/c4gh_recryptor_compute/compute_keys`. After the cutover, dispose of it and of its backups as private-key material. Do not start an earlier revision on it again: it does not have the claims and keys issued after the cutover.
+- The first start in the new namespace writes the passphrase check record. Follow the recryptor README for backup, restore and loss of OpenBao records.
 
 The existing PKI and service changes have not been verified on the deployed hosts. The operator must verify the installed revision and service state, certificate delivery, owner and mode, upgrade behavior, and a second apply. A revision record is not proof of the installed binary. Confirm that unchanged inputs do not cause unnecessary restarts and that compute-key state is preserved.
 
