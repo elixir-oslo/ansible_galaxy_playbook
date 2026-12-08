@@ -30,7 +30,11 @@ and [its plan](2026-12-03-semsec-recryptor-auth-deployment.md). Their constraint
   policy gives `delete` and `list` on the whole mount, which the README forbids.
 - `openbao.address` is `https://semsec-recryptor:8443`, and `openbao.ca_path` is the internal CA
   (`/etc/ssl/semsec/internal-ca.pem`), so the service trusts only that CA for OpenBao.
-- `keycloak.ca_path` stays unset: Keycloak has a public certificate.
+- `keycloak.ca_path` stays unset, so the service uses the VM's trust store. The VM resolves
+  `auth.semsec.bsc.es` through DNS, not `/etc/hosts`, so the request goes through the BSC proxy on
+  the login node. BSC manages that certificate, and this repository does not show its issuer. The
+  trust store has both the public CAs and the internal CA, so either issuer works. Open: if the
+  issuer is known, `keycloak.ca_path` can name only that CA.
 - `openbao.yml` runs before `recryptor.yml` in the README's deploy command, because the recryptor
   needs the Keycloak record and the AppRole credentials before it starts.
 
@@ -91,5 +95,6 @@ use the deployed inventory or secrets, contact live services, or deploy. As in t
 ## User Check-in
 
 1. Approve this plan, the defaults and the secret ID choice before implementation.
-2. Choose who does the independent review: a reviewer subagent, or you.
+2. Independent review: the user decided (2026-12-08) that both a reviewer subagent and the user
+   review.
 3. After implementation and verification, review the commits before any push or deploy.
