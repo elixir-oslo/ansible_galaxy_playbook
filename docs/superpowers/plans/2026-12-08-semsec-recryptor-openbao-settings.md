@@ -127,5 +127,10 @@ Independent review: a reviewer subagent found two important and nine minor items
 `01ea479`. The user reviews the result before a push or deploy.
 
 Unverified until an authorized deploy: AppRole login and renewal on the VM, `systemd-creds` on
-systemd 255, a second run without changes, the path from the recryptor to
-`semsec-keycloak:8443`, an empty `semsec` prefix, and the pinned revision on GitHub.
+systemd 255, a second run without changes, and the path from the recryptor to
+`semsec-keycloak:8443`.
+
+Settled by the agent on 2026-12-08: the pinned revision is the head of `main` on GitHub
+(`git ls-remote`). The `semsec` prefix is empty: the deployed branch `semsec-crypt4gh` has the same
+`openbao.yml` as the base of this branch, which writes no records, and its recryptor `25ed776` has
+no OpenBao code. The user confirmed that only Ansible configured OpenBao.

@@ -17,7 +17,7 @@ The configured revision keeps compute keys and claims in OpenBao, not in local f
 - All compute key IDs issued before the cutover become invalid (`404 Unknown crypt4gh_compute_keypair_id`). Datasets that were authorized with such an ID need a new authorization.
 - The first claim for each user key is made again. A claim from before the cutover does not carry over.
 - The playbook does not touch the old state in `/srv/recryptor/c4gh_recryptor_compute/compute_keys`. After the cutover, dispose of it and of its backups as private-key material. Do not start an earlier revision on it again: it does not have the claims and keys issued after the cutover.
-- The prefix `semsec` in the KV store `recryptor/` must be empty before the first start. The earlier policy let any holder write anywhere in the store. Check with the root token that `LIST recryptor/metadata/semsec` returns no keys (`404`).
+- The prefix `semsec` in the KV store `recryptor/` must be empty before the first start. In the deployment from `semsec-crypt4gh`, it is: only `openbao.yml` configured OpenBao, with the root token, it made only the store and the policy, and that deployment's recryptor (`25ed776`) does not use OpenBao. If OpenBao was used in another way, check with the root token that `LIST recryptor/metadata/semsec` returns no keys (`404`).
 - The first start in the new namespace writes the passphrase check record. Follow the recryptor README for backup, restore and loss of OpenBao records.
 
 ## OpenBao operations
