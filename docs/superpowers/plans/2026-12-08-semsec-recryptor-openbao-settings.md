@@ -17,8 +17,16 @@ and [its plan](2026-12-03-semsec-recryptor-auth-deployment.md). Their constraint
 
 - The recryptor gets its OpenBao token from an OpenBao Agent that logs in with AppRole and writes
   the token to the file that `openbao.token_path` names.
-- The compute passphrase is in a protected file that `keys.passphrase_path` names. It is not in
-  the environment.
+- Root owns the secrets on the VM. The AppRole secret ID and the compute passphrase are systemd
+  credentials, encrypted with the host key in `/etc/credstore.encrypted/`. systemd gives each one
+  only to its unit, in `/run/credentials/<unit>/`, while the unit runs. `keys.passphrase_path`
+  names the recryptor's credential. The passphrase is not in the environment.
+- The agent runs as its own user, `openbao-agent`, so the recryptor cannot read the secret ID. The
+  recryptor reads the token file through group membership.
+- The secret ID does not expire. It and the tokens are bound to the recryptor VM's address.
+- Compute calls Keycloak on the internal network, `https://semsec-keycloak:8443`, and trusts only
+  the internal CA. Users sign in through `https://auth.semsec.bsc.es`. The issuer stays
+  `https://auth.semsec.bsc.es/realms/semsec`.
 - The playbook does not touch the old file-backed compute state. The operations document tells the
   operator how to dispose of it.
 - Pin the revision above.
@@ -30,11 +38,6 @@ and [its plan](2026-12-03-semsec-recryptor-auth-deployment.md). Their constraint
   policy gives `delete` and `list` on the whole mount, which the README forbids.
 - `openbao.address` is `https://semsec-recryptor:8443`, and `openbao.ca_path` is the internal CA
   (`/etc/ssl/semsec/internal-ca.pem`), so the service trusts only that CA for OpenBao.
-- `keycloak.ca_path` stays unset, so the service uses the VM's trust store. The VM resolves
-  `auth.semsec.bsc.es` through DNS, not `/etc/hosts`, so the request goes through the BSC proxy on
-  the login node. BSC manages that certificate, and this repository does not show its issuer. The
-  trust store has both the public CAs and the internal CA, so either issuer works. Open: if the
-  issuer is known, `keycloak.ca_path` can name only that CA.
 - `openbao.yml` runs before `recryptor.yml` in the README's deploy command, because the recryptor
   needs the Keycloak record and the AppRole credentials before it starts.
 
@@ -44,12 +47,13 @@ and [its plan](2026-12-03-semsec-recryptor-auth-deployment.md). Their constraint
    that policy only. Deliver its role ID and a secret ID to protected files on the recryptor VM.
    Write the Keycloak compute client secret from `recryptor_compute_client_secret` to
    `<prefix>/keycloak`, field `client_secret`, without the value in task output.
-2. **Agent (`recryptor.yml` and a unit template).** Install an OpenBao Agent unit that runs as the
-   recryptor user. It uses AppRole auto-auth, verifies OpenBao with the internal CA, and writes
-   the token to a 0600 file. The recryptor unit starts after the agent.
+2. **Agent (`openbao.yml` and a unit template).** Install an OpenBao Agent unit that runs as
+   `openbao-agent`. It uses AppRole auto-auth with the secret ID credential, verifies OpenBao with
+   the internal CA, and writes the token to a file that the `openbao-agent` group can read. The
+   recryptor unit starts after the agent.
 3. **Recryptor settings (`recryptor.yml`).** Write `c4gh_config.yml` with every compute setting in
    the new nested form, so that the service never adds settings and every run is idempotent.
-   Write the passphrase file. Remove the old `/srv/recryptor/.env`, which has names that the new
+   Store the passphrase credential. Remove the old `/srv/recryptor/.env`, which has names that the new
    service refuses. Drop the old `.env` secret write and the Keycloak secret from the recryptor
    assertions where it no longer applies.
 4. **Pin.** Set `semsec_recryptor_revision` to the revision above.
@@ -65,9 +69,9 @@ this.
 
 ## Risks and open questions
 
-- **Secret ID lifetime.** A secret ID without expiry is simple but is a long-lived credential on
-  the VM. A secret ID with a TTL needs a new one before it expires. The plan uses no expiry, bound
-  to the recryptor VM's address, and documents rotation. Open: does the user accept this?
+- **Secret ID lifetime.** The secret ID is a long-lived credential on the VM. It is encrypted at
+  rest, bound to the VM's address, and readable only by the agent unit while it runs. The
+  operations document describes how to replace it.
 - **Reboot.** OpenBao stays sealed after a reboot. The agent retries, and compute returns `503`
   and fails its startup checks until an operator runs `openbao.yml`. This is the current manual
   unseal, now with a visible effect on compute.
@@ -94,7 +98,8 @@ use the deployed inventory or secrets, contact live services, or deploy. As in t
 
 ## User Check-in
 
-1. Approve this plan, the defaults and the secret ID choice before implementation.
+1. Approve this plan, the defaults and the secret ID choice before implementation. Done: the user
+   approved the decisions above on 2026-12-08.
 2. Independent review: the user decided (2026-12-08) that both a reviewer subagent and the user
    review.
 3. After implementation and verification, review the commits before any push or deploy.
