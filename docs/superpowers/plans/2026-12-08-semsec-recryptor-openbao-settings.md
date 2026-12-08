@@ -103,3 +103,29 @@ use the deployed inventory or secrets, contact live services, or deploy. As in t
 2. Independent review: the user decided (2026-12-08) that both a reviewer subagent and the user
    review.
 3. After implementation and verification, review the commits before any push or deploy.
+
+## Implementation record (2026-12-08)
+
+Commits `13b706a` (implementation) and `01ea479` (review findings). Not pushed or deployed.
+
+Agent-run checks:
+
+- `ansible-playbook --syntax-check` of `openbao.yml` and `recryptor.yml` with Ansible 10.7.0, a
+  copy of the tree and a localhost-only inventory: passed.
+- The rendered `c4gh_config.yml` has exactly the compute settings of the pinned revision, and the
+  service's settings model accepts it, with stand-in files for paths that exist only on the VM.
+- `systemd-analyze verify` accepts both units; it reports only the programs that are not
+  installed locally.
+- A local OpenBao 2.7.3 dev server accepted the AppRole role and the agent configuration. The agent
+  logged in and wrote a 0640 token with the role's policy and bound addresses. The rendered
+  `agent.hcl`, with backoff, parses.
+- The pinned OpenBao 2.7.2 package (SHA-256 checked) installs `/usr/bin/bao`.
+- New Jinja expressions (secret ID clean-up, restart condition) give the expected results with
+  sample data. A loop under a false `when` does not fail with Ansible 10.7.0.
+
+Independent review: a reviewer subagent found two important and nine minor items. All are fixed in
+`01ea479`. The user reviews the result before a push or deploy.
+
+Unverified until an authorized deploy: AppRole login and renewal on the VM, `systemd-creds` on
+systemd 255, a second run without changes, the path from the recryptor to
+`semsec-keycloak:8443`, an empty `semsec` prefix, and the pinned revision on GitHub.
