@@ -20,7 +20,7 @@ In an Ubuntu (WSL) window:
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@114fbce8b9dcc2acb1dbbde481975235e266755d"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -30,7 +30,7 @@ With [Homebrew](https://brew.sh):
 
 ```
 brew install mkcert nss uv
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@114fbce8b9dcc2acb1dbbde481975235e266755d"
 uv tool install --python 3.12 crypt4gh
 ```
 
@@ -49,7 +49,7 @@ On Debian or Ubuntu (other distributions have `mkcert` and the NSS tools under s
 ```
 sudo apt update && sudo apt install -y mkcert libnss3-tools
 curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.local/bin/env
-uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@39b29413eaacc37d93159bcc59358ddd12cb2ad3"
+uv tool install --python 3.12 "git+https://github.com/elixir-europe/crypt4gh-recryptor-service@114fbce8b9dcc2acb1dbbde481975235e266755d"
 uv tool install --python 3.12 crypt4gh
 ```
 
