@@ -157,6 +157,8 @@
           - "{{ recryptor_redirect_uri }}"
         attributes:
           pkce.code.challenge.method: S256
+          # The user service signs in once at start; stay under the 30-minute SSO idle timeout
+          access.token.lifespan: "1500"
         protocol_mappers:
           - name: recryptor-compute-audience
             protocol: openid-connect
