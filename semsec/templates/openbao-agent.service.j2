@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenBao Agent: keeps the recryptor's OpenBao token in {{ recryptor_openbao_token_path }}
+After=network-online.target openbao.service
+Wants=network-online.target
+
+[Service]
+User=openbao-agent
+Group=openbao-agent
+# The token directory: the recryptor reads it through the openbao-agent group
+RuntimeDirectory=openbao-agent
+RuntimeDirectoryMode=0750
+# systemd decrypts the secret ID into /run/credentials/openbao-agent.service/ for this unit only
+LoadCredentialEncrypted=secret-id:/etc/credstore.encrypted/openbao-agent.secret-id
+ExecStart=/usr/bin/bao agent -config=/etc/openbao-agent/agent.hcl
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
